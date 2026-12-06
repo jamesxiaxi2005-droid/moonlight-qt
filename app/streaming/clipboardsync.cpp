@@ -670,6 +670,20 @@ void ClipboardSync::pollPasteboardChangeCount()
 }
 #endif
 
+namespace {
+
+QJsonObject parseJsonObject(const QByteArray& payload)
+{
+    QJsonParseError error{};
+    const QJsonDocument doc = QJsonDocument::fromJson(payload, &error);
+    if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+        return QJsonObject();
+    }
+    return doc.object();
+}
+
+}  // namespace
+
 void ClipboardSync::onIncomingFrame(QByteArray frame)
 {
     if (!m_Active) {
@@ -685,19 +699,34 @@ void ClipboardSync::onIncomingFrame(QByteArray frame)
         return;
     }
 
-    if (kind == KIND_FILE_LIST) {
+    if (kind == KIND_FILE_PULL) {
+        // Sunshine's C++ layer asking for one chunk of a file this client
+        // offered. Without this the host waits out its chunk deadline and the
+        // paste fails.
         if (m_Policy.files) {
-            emit fileListReceived(payload, m_Revision);
+            emit filePullRequested(payload);
         } else {
-            ClipboardLog::debug("ClipboardSync: host file list ignored (file copy/paste off)");
+            ClipboardLog::debug("ClipboardSync: host chunk request ignored (file copy/paste off)");
         }
         return;
     }
     if (kind == KIND_FILE_OFFER) {
-        if (m_Policy.fileOffers) {
-            emit fileOfferReceived(payload);
+        // One number covers both directions. An offer carries "files" plus a
+        // "type"; the client's own list (which we never receive) would carry
+        // "manifest". Decide on the payload, not on the number.
+        const QJsonObject fileObj = parseJsonObject(payload);
+        const bool isOffer =
+            fileObj.contains(QStringLiteral("files")) || fileObj.contains(QStringLiteral("type"));
+        if (isOffer) {
+            if (m_Policy.fileOffers) {
+                emit fileOfferReceived(payload);
+            } else {
+                ClipboardLog::debug("ClipboardSync: host file offer disabled by policy; ignored");
+            }
+        } else if (m_Policy.files) {
+            emit fileListReceived(payload, m_Revision);
         } else {
-            ClipboardLog::debug("ClipboardSync: host file offer disabled by policy; ignored");
+            ClipboardLog::debug("ClipboardSync: host file list ignored (file copy/paste off)");
         }
         return;
     }

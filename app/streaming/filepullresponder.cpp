@@ -1,0 +1,271 @@
+#include "filepullresponder.h"
+
+#include "backend/pairedcertificate.h"
+#include "clipboardlogging.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSslConfiguration>
+#include <QUrl>
+
+namespace {
+
+const QString kChunkPathPrefix = QStringLiteral("/api/v1/file-transfer/chunk/");
+
+bool isValidTicket(const QString& ticket)
+{
+    // Sunshine mints the ticket; it is opaque to us, but it always travels in
+    // a URL path, so refuse anything that could change that path.
+    if (ticket.isEmpty() || ticket.size() > 128) {
+        return false;
+    }
+    for (const QChar c : ticket) {
+        if (!(c.isLetterOrNumber() || c == QLatin1Char('-') || c == QLatin1Char('_'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+FilePullResponder::FilePullResponder(const ClipboardSyncHostContext& hostContext, QObject* parent)
+    : QObject(parent), m_HostContext(hostContext)
+{
+}
+
+FilePullResponder::~FilePullResponder()
+{
+    const auto replies = m_InFlight.keys();
+    for (QNetworkReply* reply : replies) {
+        disconnect(reply, nullptr, this, nullptr);
+        reply->abort();
+        reply->deleteLater();
+    }
+    m_InFlight.clear();
+}
+
+void FilePullResponder::setHostContext(const ClipboardSyncHostContext& hostContext)
+{
+    if (m_HostContext.address == hostContext.address &&
+        m_HostContext.httpsPort == hostContext.httpsPort &&
+        m_HostContext.serverCertificate == hostContext.serverCertificate &&
+        m_HostContext.clientCertificate == hostContext.clientCertificate &&
+        m_HostContext.clientPrivateKey == hostContext.clientPrivateKey) {
+        return;
+    }
+
+    const auto replies = m_InFlight.keys();
+    for (QNetworkReply* reply : replies) {
+        reply->abort();
+    }
+    m_Offers.clear();
+    m_HostContext = hostContext;
+}
+
+void FilePullResponder::setIdleTimeoutMs(int timeoutMs)
+{
+    m_IdleTimeoutMs = timeoutMs;
+}
+
+void FilePullResponder::setOfferedFiles(const QString& offerId, const QStringList& localPaths)
+{
+    if (offerId.isEmpty()) {
+        return;
+    }
+    if (localPaths.isEmpty()) {
+        m_Offers.remove(offerId);
+        return;
+    }
+    m_Offers.insert(offerId, localPaths);
+}
+
+bool FilePullResponder::parseRequest(const QByteArray& payload, QString& outTicket,
+                                     QString& outOfferId, int& outIndex, qint64& outOffset,
+                                     qint64& outLength, QString& outError)
+{
+    QJsonParseError parseError{};
+    const QJsonDocument doc = QJsonDocument::fromJson(payload, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        outError = QStringLiteral("bad JSON");
+        return false;
+    }
+
+    const QJsonObject obj = doc.object();
+    outTicket = obj.value(QStringLiteral("ticket")).toString();
+    if (!isValidTicket(outTicket)) {
+        outError = QStringLiteral("invalid ticket");
+        return false;
+    }
+
+    outOfferId = obj.value(QStringLiteral("id")).toString();
+    if (outOfferId.isEmpty()) {
+        outError = QStringLiteral("missing offer id");
+        return false;
+    }
+
+    const double index = obj.value(QStringLiteral("index")).toDouble(-1);
+    const double offset = obj.value(QStringLiteral("offset")).toDouble(-1);
+    const double length = obj.value(QStringLiteral("length")).toDouble(-1);
+    if (!std::isfinite(index) || index < 0 || index > 1e6 || std::floor(index) != index ||
+        !std::isfinite(offset) || offset < 0 || std::floor(offset) != offset ||
+        !std::isfinite(length) || length <= 0 || length > double(MAX_CHUNK_BYTES)) {
+        outError = QStringLiteral("bad chunk range");
+        return false;
+    }
+
+    outIndex = int(index);
+    outOffset = qint64(offset);
+    outLength = qint64(length);
+    return true;
+}
+
+void FilePullResponder::handleRequest(const QByteArray& payload)
+{
+    QString ticket, offerId, error;
+    int index = 0;
+    qint64 offset = 0, length = 0;
+    if (!parseRequest(payload, ticket, offerId, index, offset, length, error)) {
+        ClipboardLog::warn("FilePullResponder: dropping host chunk request (%s)",
+                           error.toUtf8().constData());
+        return;
+    }
+
+    const QStringList paths = m_Offers.value(offerId);
+    if (paths.isEmpty()) {
+        replyError(ticket, QStringLiteral("unknown offer"));
+        return;
+    }
+    if (index < 0 || index >= paths.size()) {
+        replyError(ticket, QStringLiteral("index out of range"));
+        return;
+    }
+
+    const QString path = paths.at(index);
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        replyError(ticket, QStringLiteral("unreadable"));
+        return;
+    }
+    if (!file.seek(offset)) {
+        replyError(ticket, QStringLiteral("bad offset"));
+        return;
+    }
+    const QByteArray chunk = file.read(length);
+    if (chunk.isEmpty() && length > 0) {
+        // Either past the end of the file or a read failure; Sunshine expects
+        // an explicit error word rather than an empty body for the former.
+        replyError(ticket, file.atEnd() ? QStringLiteral("gone") : QStringLiteral("unreadable"));
+        return;
+    }
+
+    QUrl url;
+    if (!buildChunkUrl(ticket, url)) {
+        replyError(ticket, QStringLiteral("no host connection"));
+        return;
+    }
+
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+    QSslConfiguration sslConfig(QSslConfiguration::defaultConfiguration());
+    sslConfig.setLocalCertificate(m_HostContext.clientCertificate);
+    sslConfig.setPrivateKey(m_HostContext.clientPrivateKey);
+    request.setSslConfiguration(sslConfig);
+    request.setTransferTimeout(m_IdleTimeoutMs);
+    request.setHeader(QNetworkRequest::ContentTypeHeader,
+                      QStringLiteral("application/octet-stream"));
+
+    QNetworkReply* reply = nam()->post(request, chunk);
+    m_InFlight.insert(reply, ticket);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        const QString finishedTicket = m_InFlight.take(reply);
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) {
+            ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
+                               finishedTicket.toUtf8().constData(),
+                               reply->errorString().toUtf8().constData());
+            emit chunkFailed(finishedTicket, reply->errorString());
+            return;
+        }
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status != 200) {
+            const QString reason = QStringLiteral("host answered HTTP %1").arg(status);
+            ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
+                               finishedTicket.toUtf8().constData(),
+                               reason.toUtf8().constData());
+            emit chunkFailed(finishedTicket, reason);
+            return;
+        }
+        emit chunkSent(finishedTicket, chunk.size());
+    });
+
+    ClipboardLog::info("FilePullResponder: sending %lld bytes of %s (offset %lld)",
+                       static_cast<long long>(chunk.size()),
+                       QFileInfo(path).fileName().toUtf8().constData(),
+                       static_cast<long long>(offset));
+}
+
+void FilePullResponder::replyError(QString ticket, const QString& error)
+{
+    ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
+                       ticket.toUtf8().constData(), error.toUtf8().constData());
+    emit chunkFailed(ticket, error);
+
+    QUrl url;
+    if (!buildChunkUrl(ticket, url)) {
+        return;
+    }
+
+    // Sunshine reads the error word from this header and turns the empty body
+    // into a failed read on the host side.
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+    QSslConfiguration sslConfig(QSslConfiguration::defaultConfiguration());
+    sslConfig.setLocalCertificate(m_HostContext.clientCertificate);
+    sslConfig.setPrivateKey(m_HostContext.clientPrivateKey);
+    request.setSslConfiguration(sslConfig);
+    request.setTransferTimeout(m_IdleTimeoutMs);
+    request.setRawHeader("X-File-Transfer-Error", error.toUtf8());
+
+    QNetworkReply* reply = nam()->post(request, QByteArray());
+    m_InFlight.insert(reply, ticket);
+    connect(reply, &QNetworkReply::finished, reply, &QNetworkReply::deleteLater);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() { m_InFlight.remove(reply); });
+}
+
+QNetworkAccessManager* FilePullResponder::nam()
+{
+    if (m_Nam == nullptr) {
+        m_Nam = new QNetworkAccessManager(this);
+        PairedCertificate::enforce(m_Nam, this, m_HostContext.serverCertificate);
+        connect(
+            m_Nam, &QNetworkAccessManager::sslErrors, this,
+            [this](QNetworkReply* reply, const QList<QSslError>& errors) {
+                if (PairedCertificate::canIgnoreErrors(m_HostContext.serverCertificate, errors)) {
+                    reply->ignoreSslErrors(errors);
+                }
+            });
+    }
+    return m_Nam;
+}
+
+bool FilePullResponder::buildChunkUrl(const QString& ticket, QUrl& outUrl) const
+{
+    if (m_HostContext.address.isEmpty() || m_HostContext.httpsPort == 0 ||
+        m_HostContext.serverCertificate.isNull()) {
+        return false;
+    }
+    outUrl = QUrl();
+    outUrl.setScheme(QStringLiteral("https"));
+    outUrl.setHost(m_HostContext.address);
+    outUrl.setPort(m_HostContext.httpsPort);
+    outUrl.setPath(kChunkPathPrefix + ticket);
+    return outUrl.isValid();
+}

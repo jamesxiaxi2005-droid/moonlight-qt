@@ -146,11 +146,19 @@ public:
         KIND_TEXT = 1,
         KIND_PNG = 2,
         KIND_REF = 3,
-        // Host -> client JSON file offer; the bytes are fetched by FileOfferReceiver.
+        // Files, both directions. The host's Rust agent uses one number for
+        // both sides of a file copy (foundation-panel clipboard.rs:
+        // KIND_FILE_OFFER = 4, and its inbound handler treats kind 4 as the
+        // client's file list), so the payload shape decides which is which:
+        //   host -> client  {version,id,type,files[],total_size,...}   an offer
+        //   client -> host  {manifest,intent,count,total_size,x?,y?}   a list
+        // Sending the client's list as 5 was silently dropped by the agent.
         KIND_FILE_OFFER = 4,
-        // Client -> host JSON {manifest,intent,count,total_size,x?,y?} naming a
-        // committed upload batch; the host agent fetches the files itself.
-        KIND_FILE_LIST = 5,
+        KIND_FILE_LIST = 4,
+        // Host -> client chunk request from Sunshine's C++ layer, not the
+        // agent: {ticket,id,index,offset,length}. The client answers with
+        // POST /api/v1/file-transfer/chunk/<ticket>.
+        KIND_FILE_PULL = 5,
     };
 
     static constexpr uint8_t WIRE_VERSION = 1;
@@ -247,6 +255,9 @@ signals:
     // A host FILE_LIST (kind 5) arrived and policy.files is on. revision is
     // the clipboard revision at arrival, for applyLocalFiles().
     void fileListReceived(QByteArray payload, quint64 revision);
+    // A chunk request from the host (wire kind 5): the host is pasting a file
+    // this client offered and needs those bytes.
+    void filePullRequested(QByteArray payload);
 
 private slots:
 #ifdef Q_OS_MACOS

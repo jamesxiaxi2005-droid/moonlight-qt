@@ -76,6 +76,7 @@ int main(int argc, char* argv[])
     ok &= runFileOfferTests(err);
     ok &= runFileUploadTests(err);
     ok &= runFileCopyTests(err);
+    ok &= runFilePullTests(err);
 
     if (!ok) {
         return 1;

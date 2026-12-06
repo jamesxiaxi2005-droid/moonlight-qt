@@ -2,6 +2,7 @@
 #include "streaming/clipboardsync.h"
 #include "streaming/clipboardipc.h"
 #include "streaming/fileofferreceiver.h"
+#include "streaming/filepullresponder.h"
 #include "streaming/fileuploader.h"
 #include "streaming/clipboardfilesreceiver.h"
 
@@ -289,6 +290,12 @@ private:
             // on the engine thread can't stall a download. Offers are decoded on
             // the engine thread and queued here.
             m_FileOffers = new FileOfferReceiver(context, this);
+            // Host pastes a file this client offered: Sunshine asks for one
+            // chunk at a time over the control stream and waits for the bytes
+            // on the paired HTTPS connection.
+            m_PullResponder = new FilePullResponder(context, this);
+            connect(engine, &ClipboardSync::filePullRequested, m_PullResponder,
+                    &FilePullResponder::handleRequest, Qt::QueuedConnection);
             // Uploads run on the GUI thread too; the finished file list is handed
             // to the engine thread, which owns the outbound frame path.
             m_Uploader = new FileUploader(context, this);
@@ -466,6 +473,7 @@ private:
     QThread* m_WorkerThread = nullptr;
     ClipboardSync* m_ClipboardEngine = nullptr;
     FileOfferReceiver* m_FileOffers = nullptr;
+    FilePullResponder* m_PullResponder = nullptr;
     FileUploader* m_Uploader = nullptr;
     ClipboardFilesReceiver* m_FilesReceiver = nullptr;
     quint64 m_FilesRevision = 0;
