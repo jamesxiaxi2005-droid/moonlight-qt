@@ -28,8 +28,9 @@ public:
     static constexpr qint64 MAX_CHUNK_BYTES = 4LL * 1024 * 1024;
     static constexpr int DEFAULT_IDLE_TIMEOUT_MS = 30000;
 
-    explicit FilePullResponder(const ClipboardSyncHostContext& hostContext = ClipboardSyncHostContext(),
-                               QObject* parent = nullptr);
+    explicit FilePullResponder(
+        const ClipboardSyncHostContext& hostContext = ClipboardSyncHostContext(),
+        QObject* parent = nullptr);
     ~FilePullResponder() override;
 
     void setHostContext(const ClipboardSyncHostContext& hostContext);

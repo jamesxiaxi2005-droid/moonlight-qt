@@ -32,7 +32,7 @@ bool isValidTicket(const QString& ticket)
     return true;
 }
 
-}  // namespace
+} // namespace
 
 FilePullResponder::FilePullResponder(const ClipboardSyncHostContext& hostContext, QObject* parent)
     : QObject(parent), m_HostContext(hostContext)
@@ -197,8 +197,7 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
         if (status != 200) {
             const QString reason = QStringLiteral("host answered HTTP %1").arg(status);
             ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
-                               finishedTicket.toUtf8().constData(),
-                               reason.toUtf8().constData());
+                               finishedTicket.toUtf8().constData(), reason.toUtf8().constData());
             emit chunkFailed(finishedTicket, reason);
             return;
         }
@@ -213,8 +212,8 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
 
 void FilePullResponder::replyError(QString ticket, const QString& error)
 {
-    ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
-                       ticket.toUtf8().constData(), error.toUtf8().constData());
+    ClipboardLog::warn("FilePullResponder: chunk %s failed: %s", ticket.toUtf8().constData(),
+                       error.toUtf8().constData());
     emit chunkFailed(ticket, error);
 
     QUrl url;

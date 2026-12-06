@@ -682,7 +682,7 @@ QJsonObject parseJsonObject(const QByteArray& payload)
     return doc.object();
 }
 
-}  // namespace
+} // namespace
 
 void ClipboardSync::onIncomingFrame(QByteArray frame)
 {

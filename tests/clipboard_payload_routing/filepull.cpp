@@ -106,12 +106,13 @@ public:
     QList<QPointer<QSslSocket>> sockets;
 };
 
-}  // namespace
+} // namespace
 
 bool runFilePullTests(QTextStream& err)
 {
     bool ok = true;
-    const QString kId = QStringLiteral("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+    const QString kId =
+        QStringLiteral("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
 
     {
         QString ticket, offerId, error;
@@ -122,9 +123,9 @@ bool runFilePullTests(QTextStream& err)
                         ticket == "abc123" && offerId == kId && index == 2 && offset == 100 &&
                         length == 4096,
                     "chunk request parses", err);
-        ok &= check(!FilePullResponder::parseRequest("{", ticket, offerId, index, offset, length,
-                                                     error),
-                    "bad JSON rejected", err);
+        ok &= check(
+            !FilePullResponder::parseRequest("{", ticket, offerId, index, offset, length, error),
+            "bad JSON rejected", err);
         ok &= check(!FilePullResponder::parseRequest(pullJson("bad/ticket", kId, 0, 0, 1), ticket,
                                                      offerId, index, offset, length, error),
                     "path-like ticket rejected", err);
@@ -168,15 +169,14 @@ bool runFilePullTests(QTextStream& err)
                          [&](QString t, QString) { failed.append(t); });
 
         responder.handleRequest(pullJson("ticket1", kId, 0, 2, 4));
-        ok &= check(waitUntil([&] { return server.sockets.size() == 1; }) &&
-                        server.requests.value(0).startsWith(
-                            "POST /api/v1/file-transfer/chunk/ticket1 "),
-                    "chunk posted to the ticket path", err);
+        ok &= check(
+            waitUntil([&] { return server.sockets.size() == 1; }) &&
+                server.requests.value(0).startsWith("POST /api/v1/file-transfer/chunk/ticket1 "),
+            "chunk posted to the ticket path", err);
         server.respond(0, 200);
         ok &= check(waitUntil([&] { return !sent.isEmpty(); }) && failed.isEmpty(),
                     "chunk answers succeed", err);
-        ok &= check(server.bodies.value(0) == "2345",
-                    "chunk body is the requested slice", err);
+        ok &= check(server.bodies.value(0) == "2345", "chunk body is the requested slice", err);
     }
 
     {
