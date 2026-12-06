@@ -196,7 +196,6 @@ bool runFileCopyTests(QTextStream& err)
         sync.applyLocalFiles({ QUrl::fromLocalFile(a) }, sync.clipboardRevision());
         ok &= check(copied.size() == 1 && cb->mimeData()->hasUrls(),
                     "files we placed are not sent back", err);
-
         const quint64 stale = sync.clipboardRevision();
         cb->setText("newer");
         ok &=
@@ -358,6 +357,39 @@ bool runFileCopyTests(QTextStream& err)
     ok &= check(QDir::cleanPath(ClipboardFilesReceiver::defaultRootDirectory()) !=
                     QDir::cleanPath(QDir::tempPath()),
                 "copies live in a persistent app folder, not a temp folder deleted at exit", err);
+
+    {
+        // One copy raises several dataChanged notifications (PowerShell's
+        // Set-Clipboard -Path sets the formats in steps). Each used to mint its
+        // own offer for the same files; only the first may reach the host.
+        QTemporaryDir dir;
+        const QString a = dir.filePath("throttle.txt");
+        QFile(a).open(QIODevice::WriteOnly);
+        ClipboardSync sync;
+        ClipboardSyncPolicy policy;
+        policy.files = true;
+        sync.setPolicy(policy);
+        int reported = 0;
+        QObject::connect(&sync, &ClipboardSync::localFilesCopied, [&](QStringList) { ++reported; });
+        sync.start();
+
+        auto* first = new QMimeData;
+        first->setUrls({ QUrl::fromLocalFile(a) });
+        cb->setMimeData(first);
+        ok &= check(reported == 1, "a local file copy is reported once", err);
+
+        auto* repeat = new QMimeData;
+        repeat->setUrls({ QUrl::fromLocalFile(a) });
+        cb->setMimeData(repeat);
+        ok &= check(reported == 1, "the same files are not offered twice in a row", err);
+
+        // After the window a deliberate re-copy is a real change again.
+        QThread::msleep(500);
+        auto* recopy = new QMimeData;
+        recopy->setUrls({ QUrl::fromLocalFile(a) });
+        cb->setMimeData(recopy);
+        ok &= check(reported == 2, "a re-copy after the window is offered again", err);
+    }
 
     return ok;
 }

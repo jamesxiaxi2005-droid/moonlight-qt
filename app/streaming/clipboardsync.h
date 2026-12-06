@@ -358,6 +358,12 @@ private:
     uint64_t m_LastImageHash = 0;
     // Sorted local paths of the file list we last placed (echo suppression).
     QStringList m_OwnFilePaths;
+    // The last file list this client offered, with when it was sent. One copy
+    // can produce several dataChanged notifications (PowerShell's
+    // Set-Clipboard -Path, for instance, sets the formats in steps), and each
+    // one used to mint a fresh offer id for the same files.
+    QStringList m_LastOfferedFilePaths;
+    qint64 m_LastOfferedFilePathsMs = 0;
     quint64 m_Revision = 0;
     quint32 m_CurrentToken = 0;
     quint32 m_OutgoingToken = 0;
