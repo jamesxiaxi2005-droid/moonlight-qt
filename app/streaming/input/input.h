@@ -278,6 +278,9 @@ public:
 
     void setCaptureActive(bool active);
     bool isAbsoluteMouseMode() const { return m_AbsoluteMouseMode; }
+
+    // Applied live so the settings slider takes effect without a reconnect.
+    void setMouseSpeedScale(float scale) { m_MouseSpeed.setScale(scale); }
     bool isCapturedCursorVisible() const { return m_MouseCursorCapturedVisibilityState; }
     bool isPointerRegionLockEnabled() const { return m_PointerRegionLockActive; }
     void setAbsoluteMouseMode(bool absolute);

@@ -4144,6 +4144,11 @@ void Session::finishOverlayMenuInput()
         m_InputHandler->setAbsoluteMouseMode(*m_PendingDesktopMouseMode);
         m_PendingDesktopMouseMode.reset();
     }
+    // The speed slider can be moved between sessions; apply it when the overlay
+    // menu closes so the next mouse move already uses the new value.
+    if (m_InputHandler != nullptr) {
+        m_InputHandler->setMouseSpeedScale(m_Preferences->mouseSpeedScale);
+    }
     if (m_WasCapturedBeforeMenu && !m_DeferCaptureRestore) {
         if (isStreamingWindowVisible()) {
             m_InputHandler->setCaptureActive(true);

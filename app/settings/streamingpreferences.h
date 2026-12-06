@@ -355,6 +355,8 @@ public:
     // 0.1 - 3.0, 1.0 leaves the deltas untouched.
     float mouseSpeedScale;
 
+    // Bounds match MouseSpeedScaler's own clamp; the settings page and the
+    // runtime both need them and they must not drift apart.
     static constexpr float MIN_MOUSESPEEDSCALE = 0.1f;
     static constexpr float MAX_MOUSESPEEDSCALE = 3.0f;
     bool showLocalCursor;

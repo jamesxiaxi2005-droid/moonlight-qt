@@ -128,6 +128,7 @@ void SDL_LogInfo(int, const char*, ...)
     ++eligibilityLogs;
 }
 void SDL_LogError(int, const char*, ...) {}
+void LiRequestIdrFrame() {}
 unsigned int LiGetPortFlagsFromTerminationErrorCode(int)
 {
     return 0;
@@ -288,6 +289,9 @@ public:
     void restoreResolutionMatchOverride() {}
     void updateStreamQualityMenuState() {}
     void scheduleWindowResolutionMatch() {}
+    // The reconnect path rebuilds the decoder and asks the host for an IDR;
+    // both are stubbed here because the harness has no decoder or connection.
+    bool rebuildDecoderForReconnect() { return true; }
     QString tr(const char* text) { return QString::fromUtf8(text); }
     void showStreamingToast(const QString& text, int) { toasts.push_back(text); }
 };
