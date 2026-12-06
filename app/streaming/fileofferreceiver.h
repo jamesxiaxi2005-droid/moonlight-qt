@@ -3,6 +3,8 @@
 #include "clipboardsync.h"
 
 #include <QHash>
+#include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -11,11 +13,23 @@ class QFile;
 class QNetworkAccessManager;
 class QNetworkReply;
 
+// One entry of a v2 ("files") offer. path is relative to the offer and uses
+// '/' separators; dir entries have size 0 and are not downloaded.
+struct FileOfferEntry
+{
+    QString path;
+    qint64 size = 0;
+    bool dir = false;
+};
+
 struct FileOffer
 {
     QString id;
     QString name;
     qint64 size = -1;
+    // v2 offers list every entry here; the legacy single-file shape leaves this
+    // empty and carries name/size instead.
+    QList<FileOfferEntry> entries;
 };
 
 // Downloads files the host offers to this client (clipboard wire kind 4,
@@ -51,6 +65,8 @@ public:
     // <Downloads>/Sunshine Transfers, the folder the other Foundation clients use.
     static QString defaultDownloadDirectory();
     static bool parseOffer(const QByteArray& payload, FileOffer& outOffer, QString& outError);
+    // v2 "files" offers: {version:2, id, type:"files", source, total_size, files:[{path,size,dir,mtime}]}
+    static bool parseMultiFileOffer(const QJsonObject& obj, FileOffer& outOffer, QString& outError);
     static QString sanitizeFileName(const QString& name);
     // A path in directory that neither exists nor has a pending ".part".
     static QString uniqueTargetPath(const QString& directory, const QString& fileName);
@@ -67,6 +83,14 @@ signals:
     void transferFailed(QString id, QString name, QString error);
 
 private:
+    struct PendingEntry
+    {
+        QString offerId;
+        QString name;
+        qint64 size = 0;
+        int index = -1;  // -1 = legacy single-file route without an index
+    };
+
     struct Transfer
     {
         FileOffer offer;
@@ -79,6 +103,12 @@ private:
 
     QNetworkAccessManager* nam();
     bool buildDownloadUrl(const QString& id, QUrl& outUrl) const;
+    // v2 offers serve each entry from /api/v1/file-transfer/<id>/<index>.
+    bool buildEntryUrl(const QString& id, int index, QUrl& outUrl) const;
+    // Starts downloads for a parsed offer, spreading entries over the
+    // concurrency limit with a queue.
+    void startOfferDownloads(const FileOffer& offer);
+    void pumpQueue();
     void onReadyRead(QNetworkReply* reply);
     void onFinished(QNetworkReply* reply);
     void fail(const FileOffer& offer, const QString& error);
@@ -89,4 +119,5 @@ private:
     QNetworkAccessManager* m_Nam = nullptr;
     QHash<QNetworkReply*, Transfer> m_Transfers;
     QSet<QString> m_SeenOfferIds;
+    QList<PendingEntry> m_Pending;
 };

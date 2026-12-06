@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -73,6 +74,7 @@ FileOfferReceiver::FileOfferReceiver(const ClipboardSyncHostContext& hostContext
 
 FileOfferReceiver::~FileOfferReceiver()
 {
+    m_Pending.clear();
     const auto transfers = m_Transfers;
     m_Transfers.clear();
     for (auto it = transfers.cbegin(); it != transfers.cend(); ++it) {
@@ -96,7 +98,8 @@ void FileOfferReceiver::setHostContext(const ClipboardSyncHostContext& hostConte
         return;
     }
 
-    // Transfers in flight belong to the previous paired identity.
+    // Queued entries and transfers in flight belong to the previous identity.
+    m_Pending.clear();
     const QList<QNetworkReply*> replies = m_Transfers.keys();
     for (QNetworkReply* reply : replies) {
         auto it = m_Transfers.find(reply);
@@ -146,9 +149,16 @@ bool FileOfferReceiver::parseOffer(const QByteArray& payload, FileOffer& outOffe
 
     const QJsonObject obj = doc.object();
     const QString type = obj.value(QStringLiteral("type")).toString();
+    // v2 offers from the host carry the full entry list under "files"; only
+    // "send"-sourced single-file offers use the legacy flat shape with
+    // name/size/download_url. Anything else used to be dropped here, which
+    // silently disabled every clipboard file paste.
     if (!type.isEmpty() && type != QStringLiteral("file")) {
-        outError = QStringLiteral("unsupported offer type");
-        return false;
+        if (type != QStringLiteral("files")) {
+            outError = QStringLiteral("unsupported offer type");
+            return false;
+        }
+        return parseMultiFileOffer(obj, outOffer, outError);
     }
 
     const QString id = obj.value(QStringLiteral("id")).toString();
@@ -174,6 +184,61 @@ bool FileOfferReceiver::parseOffer(const QByteArray& payload, FileOffer& outOffe
     outOffer.id = id;
     outOffer.name = obj.value(QStringLiteral("name")).toString();
     outOffer.size = static_cast<qint64>(size);
+    return true;
+}
+
+bool FileOfferReceiver::parseMultiFileOffer(const QJsonObject& obj, FileOffer& outOffer,
+                                             QString& outError)
+{
+    const QString id = obj.value(QStringLiteral("id")).toString();
+    if (!isOfferId(id)) {
+        outError = QStringLiteral("invalid offer id");
+        return false;
+    }
+
+    const QJsonValue filesValue = obj.value(QStringLiteral("files"));
+    if (!filesValue.isArray() || filesValue.toArray().isEmpty()) {
+        outError = QStringLiteral("offer has no files");
+        return false;
+    }
+
+    QList<FileOfferEntry> entries;
+    qint64 total = 0;
+    for (const QJsonValue& value : filesValue.toArray()) {
+        if (!value.isObject()) {
+            outError = QStringLiteral("bad file entry");
+            return false;
+        }
+        const QJsonObject entry = value.toObject();
+        FileOfferEntry e;
+        e.path = entry.value(QStringLiteral("path")).toString();
+        const double size = entry.value(QStringLiteral("size")).toDouble(-1);
+        if (e.path.isEmpty() || !std::isfinite(size) || size < 0 || std::floor(size) != size ||
+            size > static_cast<double>(MAX_FILE_BYTES)) {
+            outError = QStringLiteral("bad file entry");
+            return false;
+        }
+        e.size = static_cast<qint64>(size);
+        e.dir = entry.value(QStringLiteral("dir")).toBool(false);
+        entries.append(e);
+        total += e.size;
+    }
+
+    const QJsonValue totalValue = obj.value(QStringLiteral("total_size"));
+    if (totalValue.isDouble()) {
+        const double declared = totalValue.toDouble(-1);
+        if (std::isfinite(declared) && declared >= 0 && std::floor(declared) == declared &&
+            static_cast<qint64>(declared) != total) {
+            outError = QStringLiteral("offer total_size mismatch");
+            return false;
+        }
+    }
+
+    outOffer.id = id;
+    outOffer.entries = entries;
+    outOffer.size = total;
+    outOffer.name = entries.size() == 1 ? entries.first().path.section(QLatin1Char('/'), -1)
+                                        : QStringLiteral("%1 files").arg(entries.size());
     return true;
 }
 
@@ -275,65 +340,127 @@ void FileOfferReceiver::handleOffer(const QByteArray& payload)
     }
     m_SeenOfferIds.insert(offer.id);
 
-    const QString fileName = sanitizeFileName(offer.name);
-    offer.name = fileName;
-
-    if (m_Transfers.size() >= MAX_ACTIVE_TRANSFERS) {
-        fail(offer, QStringLiteral("too many transfers in progress"));
+    if (!offer.entries.isEmpty()) {
+        startOfferDownloads(offer);
         return;
     }
 
-    QUrl url;
-    if (!buildDownloadUrl(offer.id, url)) {
-        fail(offer, QStringLiteral("no host connection"));
-        return;
-    }
+    PendingEntry item;
+    item.offerId = offer.id;
+    item.name = sanitizeFileName(offer.name);
+    item.size = offer.size;
+    item.index = -1;
+    m_Pending.append(item);
+    ClipboardLog::info("FileOfferReceiver: offer %s (%lld bytes) queued",
+                       item.name.toUtf8().constData(), static_cast<long long>(item.size));
+    pumpQueue();
+}
 
-    const QString directory = downloadDirectory();
-    if (!QDir().mkpath(directory)) {
-        fail(offer, QStringLiteral("cannot create %1").arg(QDir::toNativeSeparators(directory)));
-        return;
+void FileOfferReceiver::startOfferDownloads(const FileOffer& offer)
+{
+    // A v2 offer is a list of entries; directories are created but not fetched.
+    const QString root = downloadDirectory();
+    int queued = 0;
+    for (int index = 0; index < offer.entries.size(); ++index) {
+        const FileOfferEntry& entry = offer.entries.at(index);
+        if (entry.dir) {
+            QDir().mkpath(QDir(root).filePath(entry.path));
+            continue;
+        }
+        PendingEntry item;
+        item.offerId = offer.id;
+        item.name = entry.path;
+        item.size = entry.size;
+        item.index = index;
+        m_Pending.append(item);
+        ++queued;
     }
-    const QStorageInfo storage(directory);
-    if (storage.isValid() && storage.bytesAvailable() >= 0 &&
-        storage.bytesAvailable() < offer.size) {
-        fail(offer, QStringLiteral("not enough disk space"));
-        return;
+    ClipboardLog::info("FileOfferReceiver: host offered %d entr%s (%lld bytes), %d queued",
+                       static_cast<int>(offer.entries.size()),
+                       offer.entries.size() == 1 ? "y" : "ies",
+                       static_cast<long long>(offer.size), queued);
+    pumpQueue();
+}
+
+void FileOfferReceiver::pumpQueue()
+{
+    while (!m_Pending.isEmpty() && m_Transfers.size() < MAX_ACTIVE_TRANSFERS) {
+        const PendingEntry item = m_Pending.takeFirst();
+
+        FileOffer entryOffer;
+        entryOffer.id = item.offerId;
+        entryOffer.size = item.size;
+        entryOffer.name = item.name;
+
+        // The relative path carries the folder layout of a multi-file offer.
+        const QString relative = item.name;
+        const QString directory = QDir(downloadDirectory())
+                                      .filePath(QFileInfo(relative).path())
+                                      .trimmed();
+        const QString baseName = QFileInfo(relative).fileName();
+        if (!QDir().mkpath(directory.isEmpty() ? downloadDirectory() : directory)) {
+            fail(entryOffer, QStringLiteral("cannot create %1")
+                                 .arg(QDir::toNativeSeparators(directory)));
+            continue;
+        }
+
+        const QString safeName = sanitizeFileName(baseName.isEmpty() ? QStringLiteral("download")
+                                                                    : baseName);
+        entryOffer.name = safeName;
+
+        QString finalPath = uniqueTargetPath(directory, safeName);
+        if (finalPath.isEmpty()) {
+            fail(entryOffer, QStringLiteral("no free file name"));
+            continue;
+        }
+
+        QUrl url;
+        if (!(item.index < 0 ? buildDownloadUrl(item.offerId, url)
+                             : buildEntryUrl(item.offerId, item.index, url))) {
+            fail(entryOffer, QStringLiteral("no host connection"));
+            continue;
+        }
+
+        Transfer transfer;
+        transfer.offer = entryOffer;
+        transfer.finalPath = finalPath;
+        transfer.partPath = finalPath + QStringLiteral(".part");
+        transfer.file = new QFile(transfer.partPath);
+        if (!transfer.file->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            const QString reason = transfer.file->errorString();
+            delete transfer.file;
+            fail(entryOffer, reason);
+            continue;
+        }
+
+        QNetworkRequest request(url);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::ManualRedirectPolicy);
+        QSslConfiguration sslConfig(QSslConfiguration::defaultConfiguration());
+        sslConfig.setLocalCertificate(m_HostContext.clientCertificate);
+        sslConfig.setPrivateKey(m_HostContext.clientPrivateKey);
+        request.setSslConfiguration(sslConfig);
+        request.setTransferTimeout(m_IdleTimeoutMs);
+
+        QNetworkReply* reply = nam()->get(request);
+        m_Transfers.insert(reply, transfer);
+        connect(reply, &QNetworkReply::readyRead, this, [this, reply]() { onReadyRead(reply); });
+        connect(reply, &QNetworkReply::finished, this, [this, reply]() { onFinished(reply); });
+
+        ClipboardLog::info("FileOfferReceiver: receiving %s (%lld bytes)",
+                           safeName.toUtf8().constData(),
+                           static_cast<long long>(entryOffer.size));
+        emit transferStarted(entryOffer.id, safeName, entryOffer.size);
     }
+}
 
-    Transfer transfer;
-    transfer.offer = offer;
-    transfer.finalPath = uniqueTargetPath(directory, fileName);
-    if (transfer.finalPath.isEmpty()) {
-        fail(offer, QStringLiteral("no free file name"));
-        return;
+bool FileOfferReceiver::buildEntryUrl(const QString& id, int index, QUrl& outUrl) const
+{
+    if (!buildDownloadUrl(id, outUrl)) {
+        return false;
     }
-    transfer.partPath = transfer.finalPath + QStringLiteral(".part");
-    transfer.file = new QFile(transfer.partPath);
-    if (!transfer.file->open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-        const QString reason = transfer.file->errorString();
-        delete transfer.file;
-        fail(offer, reason);
-        return;
-    }
-
-    QNetworkRequest request(url);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                         QNetworkRequest::ManualRedirectPolicy);
-    QSslConfiguration sslConfig(QSslConfiguration::defaultConfiguration());
-    sslConfig.setLocalCertificate(m_HostContext.clientCertificate);
-    sslConfig.setPrivateKey(m_HostContext.clientPrivateKey);
-    request.setSslConfiguration(sslConfig);
-    request.setTransferTimeout(m_IdleTimeoutMs);
-
-    QNetworkReply* reply = nam()->get(request);
-    m_Transfers.insert(reply, transfer);
-    connect(reply, &QNetworkReply::readyRead, this, [this, reply]() { onReadyRead(reply); });
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() { onFinished(reply); });
-
-    ClipboardLog::info("FileOfferReceiver: receiving %s (%lld bytes)",
-                       fileName.toUtf8().constData(), static_cast<long long>(offer.size));
-    emit transferStarted(offer.id, fileName, offer.size);
+    outUrl.setPath(outUrl.path() + QLatin1Char('/') + QString::number(index));
+    return true;
 }
 
 QNetworkAccessManager* FileOfferReceiver::nam()
@@ -439,6 +566,7 @@ void FileOfferReceiver::onFinished(QNetworkReply* reply)
     if (!failure.isEmpty()) {
         QFile::remove(transfer.partPath);
         fail(transfer.offer, failure);
+        pumpQueue();
         return;
     }
 
@@ -450,6 +578,7 @@ void FileOfferReceiver::onFinished(QNetworkReply* reply)
                        transfer.finalPath.toUtf8().constData(),
                        static_cast<long long>(transfer.written));
     emit transferFinished(transfer.offer.id, transfer.offer.name, transfer.finalPath);
+    pumpQueue();
 }
 
 void FileOfferReceiver::fail(const FileOffer& offer, const QString& error)
