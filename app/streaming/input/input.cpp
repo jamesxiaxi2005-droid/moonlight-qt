@@ -106,10 +106,7 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
       m_LastCursorClass(NativeCursorShape::Unknown), m_HasLastCursorShape(false),
       m_RemoteCursorScale(1.0), m_RemoteCursorHideTimer(0), m_LongPressTimer(0),
       m_StreamWidth(streamWidth), m_StreamHeight(streamHeight),
-      m_AbsoluteMouseMode(prefs.absoluteMouseMode),
-      m_MouseSpeedScale(qBound(StreamingPreferences::MIN_MOUSESPEEDSCALE, prefs.mouseSpeedScale,
-                               StreamingPreferences::MAX_MOUSESPEEDSCALE)),
-      m_MouseResidualX(0.0f), m_MouseResidualY(0.0f), m_AbsoluteTouchMode(prefs.absoluteTouchMode),
+      m_AbsoluteMouseMode(prefs.absoluteMouseMode), m_AbsoluteTouchMode(prefs.absoluteTouchMode),
       m_DisabledTouchFeedback(false),
 #ifdef HAVE_WINDOWS_PEN_INPUT
       m_WindowsPenWindow(nullptr), m_WindowsPenSubclassContext(nullptr), m_WindowsPenPointerId(0),
@@ -140,6 +137,8 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
       m_LeftButtonReleaseTimer(0), m_RightButtonReleaseTimer(0), m_DragTimer(0), m_DragButton(0),
       m_NumFingersDown(0)
 {
+    m_MouseSpeed.setScale(prefs.mouseSpeedScale);
+
     // System keys are always captured when running without a DE
     if (!WMUtils::isRunningDesktopEnvironment()) {
         m_CaptureSystemKeysMode = StreamingPreferences::CSK_ALWAYS;

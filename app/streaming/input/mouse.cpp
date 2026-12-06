@@ -220,21 +220,9 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
         // curve, so a client whose Pointer Speed differs from the host's feels
         // a different speed once the session window has focus. Scaling here
         // lets the user bring the host in line with what they feel locally.
-        if (m_MouseSpeedScale != 1.0f && (xrel != 0 || yrel != 0)) {
-            const float scaledX = float(xrel) * m_MouseSpeedScale + m_MouseResidualX;
-            const float scaledY = float(yrel) * m_MouseSpeedScale + m_MouseResidualY;
-            // Truncate toward zero and carry the remainder, so a stream of
-            // small deltas still adds up instead of being rounded to nothing.
-            const Sint32 outX = Sint32(scaledX);
-            const Sint32 outY = Sint32(scaledY);
-            m_MouseResidualX = scaledX - float(outX);
-            m_MouseResidualY = scaledY - float(outY);
-            LiSendMouseMoveEvent(outX, outY);
-        } else {
-            m_MouseResidualX = 0.0f;
-            m_MouseResidualY = 0.0f;
-            LiSendMouseMoveEvent(xrel, yrel);
-        }
+        Sint32 sendX = xrel, sendY = yrel;
+        m_MouseSpeed.apply(xrel, yrel, sendX, sendY);
+        LiSendMouseMoveEvent(sendX, sendY);
     }
 }
 
