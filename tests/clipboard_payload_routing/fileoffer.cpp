@@ -108,6 +108,30 @@ public:
     QList<QPointer<QSslSocket>> sockets;
     QList<QByteArray> requestLines;
 
+    // Answers whichever socket asked for `path`. Downloads of a multi-file
+    // offer run concurrently, so their arrival order is not the entry order.
+    void respondTo(const QByteArray& path, const QByteArray& body, qint64 declaredLength = -1,
+                   int status = 200)
+    {
+        for (int i = 0; i < requestLines.size() && i < sockets.size(); ++i) {
+            if (requestLines.at(i).contains(path)) {
+                respond(i, body, declaredLength, status);
+                return;
+            }
+        }
+    }
+
+    // Waits until some request mentions `path`.
+    bool sawRequest(const QByteArray& path) const
+    {
+        for (const QByteArray& line : requestLines) {
+            if (line.contains(path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void respond(int index, const QByteArray& body, qint64 declaredLength = -1, int status = 200)
     {
         if (index >= sockets.size() || sockets[index].isNull())
@@ -313,7 +337,9 @@ bool runFileOfferTests(QTextStream& err)
     host.serverCertificate = server.certificate;
 
     {
-        // v2 offers fan out into per-entry requests carrying the index.
+        // v2 offers fan out into one request per entry, each carrying its index.
+        // The requests run concurrently, so answer them by path, not by arrival
+        // order.
         QTemporaryDir dir;
         FileOfferReceiver receiver(host);
         receiver.setDownloadDirectory(dir.path());
@@ -322,28 +348,33 @@ bool runFileOfferTests(QTextStream& err)
                          [&](QString, QString, QString path) { finished.append(path); });
         QObject::connect(&receiver, &FileOfferReceiver::transferFailed,
                          [&](QString, QString, QString error) { failed.append(error); });
-        const int base = server.sockets.size();
+
+        const QByteArray firstPath = "/api/v1/file-transfer/" + kId2.toLatin1() + "/0";
+        const QByteArray secondPath = "/api/v1/file-transfer/" + kId2.toLatin1() + "/1";
         receiver.handleOffer(multiOfferJson(kId2, { "a.txt", "sub/b.txt" }, { 3, 4 }));
-        ok &= check(waitUntil([&] { return server.sockets.size() >= base + 1; }),
-                    "v2 offer opens a download", err);
-        ok &= check(server.requestLines.value(base).startsWith("GET /api/v1/file-transfer/" +
-                                                               kId2.toLatin1() + "/"),
-                    "v2 entry request carries the index", err);
-        server.respond(base, "abc");
-        ok &= check(waitUntil([&] { return finished.size() == 1; }), "v2 first entry saved", err);
-        ok &= check(QFileInfo(finished.value(0)).fileName() == "a.txt" &&
-                        QFileInfo(finished.value(0)).absolutePath() ==
-                            QDir(dir.path()).absolutePath(),
-                    "v2 entry keeps its sanitized name", err);
-        ok &= check(waitUntil([&] { return server.sockets.size() >= base + 2; }) &&
-                        server.requestLines.value(base + 1).startsWith(
-                            "GET /api/v1/file-transfer/" + kId2.toLatin1() + "/"),
-                    "v2 second entry queued after the first", err);
-        server.respond(base + 1, "defg");
+
+        ok &= check(waitUntil([&] { return server.sawRequest(firstPath); }),
+                    "v2 entry 0 requested with its index", err);
+        ok &= check(waitUntil([&] { return server.sawRequest(secondPath); }),
+                    "v2 entry 1 requested with its index", err);
+
+        server.respondTo(firstPath, "abc");
+        server.respondTo(secondPath, "defg");
         ok &= check(waitUntil([&] { return finished.size() == 2; }) && failed.isEmpty(),
-                    "v2 nested entry saved", err);
-        const QString nested = finished.value(1);
-        ok &= check(QFileInfo(nested).fileName() == "b.txt" &&
+                    "both v2 entries saved", err);
+
+        QString flat, nested;
+        for (const QString& path : finished) {
+            if (QFileInfo(path).fileName() == "a.txt") {
+                flat = path;
+            } else {
+                nested = path;
+            }
+        }
+        ok &= check(!flat.isEmpty() &&
+                        QFileInfo(flat).absolutePath() == QDir(dir.path()).absolutePath(),
+                    "v2 entry keeps its sanitized name", err);
+        ok &= check(!nested.isEmpty() && QFileInfo(nested).fileName() == "b.txt" &&
                         QDir(QFileInfo(nested).absolutePath()).dirName() == "sub",
                     "v2 nested entry keeps the folder layout", err);
     }
@@ -359,12 +390,11 @@ bool runFileOfferTests(QTextStream& err)
                          [&](QString, QString, QString error) { failed.append(error); });
 
         receiver.handleOffer(offerJson(kId, "../save.sav", 5));
-        ok &= check(waitUntil([&] { return server.sockets.size() == 1; }) &&
-                        server.requestLines.value(0) ==
-                            "GET /api/v1/file-transfer/" + kId.toLatin1() + " HTTP/1.1",
+        const QByteArray legacyPath = "/api/v1/file-transfer/" + kId.toLatin1();
+        ok &= check(waitUntil([&] { return server.sawRequest(legacyPath); }),
                     "offer download requests the offer path over paired TLS", err);
         receiver.handleOffer(offerJson(kId, "../save.sav", 5));
-        server.respond(0, "hello");
+        server.respondTo(legacyPath, "hello");
         ok &= check(waitUntil([&] { return !finished.isEmpty(); }) && failed.isEmpty(),
                     "offer download finishes", err);
         const QString saved = finished.value(0);
@@ -383,15 +413,32 @@ bool runFileOfferTests(QTextStream& err)
 #endif
         QThread::msleep(50);
         QCoreApplication::processEvents();
-        ok &= check(server.sockets.size() == 1 && finished.size() == 1,
+        // Counting the requests, not the sockets: earlier cases may still hold
+        // sockets open, so the absolute count is not this case's business.
+        int legacyRequests = 0;
+        for (const QByteArray& line : server.requestLines) {
+            if (line.contains(legacyPath)) {
+                ++legacyRequests;
+            }
+        }
+        ok &= check(legacyRequests == 1 && finished.size() == 1,
                     "duplicate offer id is not downloaded twice", err);
 
+        const QByteArray shortPath = "/api/v1/file-transfer/" + kId2.toLatin1();
         receiver.handleOffer(offerJson(kId2, "short.bin", 5));
-        ok &= check(waitUntil([&] { return server.sockets.size() == 2; }), "second offer requested",
-                    err);
-        server.respond(1, "abc");
-        if (server.sockets.size() > 1 && !server.sockets[1].isNull())
-            server.sockets[1]->disconnectFromHost();
+        ok &= check(waitUntil([&] { return server.sawRequest(shortPath); }),
+                    "second offer requested", err);
+        server.respondTo(shortPath, "abc");
+        for (const auto& socket : server.sockets) {
+            if (socket.isNull()) {
+                continue;
+            }
+            const int index = server.sockets.indexOf(socket);
+            if (index >= 0 && index < server.requestLines.size() &&
+                server.requestLines.at(index).contains(shortPath)) {
+                socket->disconnectFromHost();
+            }
+        }
         ok &= check(waitUntil([&] { return failed.size() == 1; }) && finished.size() == 1,
                     "short body fails", err);
         ok &= check(!QFile::exists(dir.filePath("nested/short.bin")) &&
@@ -406,11 +453,11 @@ bool runFileOfferTests(QTextStream& err)
         QStringList failed;
         QObject::connect(&receiver, &FileOfferReceiver::transferFailed,
                          [&](QString, QString, QString error) { failed.append(error); });
-        const int index = server.sockets.size();
+        const QByteArray overPath = "/api/v1/file-transfer/" + kId.toLatin1();
         receiver.handleOffer(offerJson(kId, "over.bin", 3));
-        ok &= check(waitUntil([&] { return server.sockets.size() > index; }), "oversend requested",
+        ok &= check(waitUntil([&] { return server.sawRequest(overPath); }), "oversend requested",
                     err);
-        server.respond(index, "0123456789");
+        server.respondTo(overPath, "0123456789");
         ok &= check(waitUntil([&] { return failed.size() == 1; }) &&
                         !QFile::exists(dir.filePath("over.bin")) &&
                         !QFile::exists(dir.filePath("over.bin.part")),
@@ -419,12 +466,13 @@ bool runFileOfferTests(QTextStream& err)
 
     {
         QTemporaryDir dir;
-        const int index = server.sockets.size();
         {
             FileOfferReceiver receiver(host);
             receiver.setDownloadDirectory(dir.path());
             receiver.handleOffer(offerJson(kId, "pending.bin", 5));
-            ok &= check(waitUntil([&] { return server.sockets.size() > index; }) &&
+            ok &= check(waitUntil([&] {
+                            return server.sawRequest("/api/v1/file-transfer/" + kId.toLatin1());
+                        }) &&
                             QFile::exists(dir.filePath("pending.bin.part")),
                         "pending download writes a part file", err);
         }
@@ -439,10 +487,10 @@ bool runFileOfferTests(QTextStream& err)
         QStringList failed;
         QObject::connect(&receiver, &FileOfferReceiver::transferFailed,
                          [&](QString, QString, QString error) { failed.append(error); });
-        const int index = server.sockets.size();
+        const QByteArray gonePath = "/api/v1/file-transfer/" + kId.toLatin1();
         receiver.handleOffer(offerJson(kId, "gone.bin", 5));
-        ok &= check(waitUntil([&] { return server.sockets.size() > index; }), "404 requested", err);
-        server.respond(index, "{\"error\":\"not_found\"}", -1, 404);
+        ok &= check(waitUntil([&] { return server.sawRequest(gonePath); }), "404 requested", err);
+        server.respondTo(gonePath, "{\"error\":\"not_found\"}", -1, 404);
         ok &= check(waitUntil([&] { return failed.size() == 1; }) &&
                         !QFile::exists(dir.filePath("gone.bin")),
                     "HTTP error body is never saved", err);
@@ -456,10 +504,10 @@ bool runFileOfferTests(QTextStream& err)
         QStringList failed;
         QObject::connect(&receiver, &FileOfferReceiver::transferFailed,
                          [&](QString, QString, QString error) { failed.append(error); });
-        const int index = server.sockets.size();
         receiver.handleOffer(offerJson(kId, "stalled.bin", 5));
-        ok &=
-            check(waitUntil([&] { return server.sockets.size() > index; }), "stall requested", err);
+        ok &= check(
+            waitUntil([&] { return server.sawRequest("/api/v1/file-transfer/" + kId.toLatin1()); }),
+            "stall requested", err);
         ok &= check(waitUntil([&] { return failed.size() == 1; }) &&
                         receiver.activeTransfers() == 0 &&
                         !QFile::exists(dir.filePath("stalled.bin.part")),
