@@ -82,6 +82,7 @@ struct Preferences
 {
     bool muteOnFocusLoss = false;
     bool resolutionMatchWindow = false;
+    float mouseSpeedScale = 1.0f;
     int saves = 0;
     void save() { ++saves; }
 };
@@ -115,6 +116,10 @@ struct SdlInputHandler
     void raiseAllKeys() {}
     void synchronizeLocalCursorMode() { ++cursorSyncs; }
     void setAbsoluteMouseMode(bool value);
+    // Applied whenever the stream's overlay menu closes; recorded so the test
+    // can assert the speed change reached the input handler.
+    float mouseSpeedScale = 1.0f;
+    void setMouseSpeedScale(float value) { mouseSpeedScale = value; }
 };
 struct Session
 {
