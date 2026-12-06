@@ -2,6 +2,8 @@
 #include "streaming/filepullresponder.h"
 
 #include <QElapsedTimer>
+#include <QPointer>
+#include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
