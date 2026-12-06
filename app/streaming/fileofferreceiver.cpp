@@ -188,7 +188,7 @@ bool FileOfferReceiver::parseOffer(const QByteArray& payload, FileOffer& outOffe
 }
 
 bool FileOfferReceiver::parseMultiFileOffer(const QJsonObject& obj, FileOffer& outOffer,
-                                             QString& outError)
+                                            QString& outError)
 {
     const QString id = obj.value(QStringLiteral("id")).toString();
     if (!isOfferId(id)) {
@@ -377,8 +377,8 @@ void FileOfferReceiver::startOfferDownloads(const FileOffer& offer)
     }
     ClipboardLog::info("FileOfferReceiver: host offered %d entr%s (%lld bytes), %d queued",
                        static_cast<int>(offer.entries.size()),
-                       offer.entries.size() == 1 ? "y" : "ies",
-                       static_cast<long long>(offer.size), queued);
+                       offer.entries.size() == 1 ? "y" : "ies", static_cast<long long>(offer.size),
+                       queued);
     pumpQueue();
 }
 
@@ -394,18 +394,17 @@ void FileOfferReceiver::pumpQueue()
 
         // The relative path carries the folder layout of a multi-file offer.
         const QString relative = item.name;
-        const QString directory = QDir(downloadDirectory())
-                                      .filePath(QFileInfo(relative).path())
-                                      .trimmed();
+        const QString directory =
+            QDir(downloadDirectory()).filePath(QFileInfo(relative).path()).trimmed();
         const QString baseName = QFileInfo(relative).fileName();
         if (!QDir().mkpath(directory.isEmpty() ? downloadDirectory() : directory)) {
-            fail(entryOffer, QStringLiteral("cannot create %1")
-                                 .arg(QDir::toNativeSeparators(directory)));
+            fail(entryOffer,
+                 QStringLiteral("cannot create %1").arg(QDir::toNativeSeparators(directory)));
             continue;
         }
 
-        const QString safeName = sanitizeFileName(baseName.isEmpty() ? QStringLiteral("download")
-                                                                    : baseName);
+        const QString safeName =
+            sanitizeFileName(baseName.isEmpty() ? QStringLiteral("download") : baseName);
         entryOffer.name = safeName;
 
         QString finalPath = uniqueTargetPath(directory, safeName);
@@ -448,8 +447,7 @@ void FileOfferReceiver::pumpQueue()
         connect(reply, &QNetworkReply::finished, this, [this, reply]() { onFinished(reply); });
 
         ClipboardLog::info("FileOfferReceiver: receiving %s (%lld bytes)",
-                           safeName.toUtf8().constData(),
-                           static_cast<long long>(entryOffer.size));
+                           safeName.toUtf8().constData(), static_cast<long long>(entryOffer.size));
         emit transferStarted(entryOffer.id, safeName, entryOffer.size);
     }
 }

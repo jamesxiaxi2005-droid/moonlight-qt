@@ -65,7 +65,8 @@ public:
     // <Downloads>/Sunshine Transfers, the folder the other Foundation clients use.
     static QString defaultDownloadDirectory();
     static bool parseOffer(const QByteArray& payload, FileOffer& outOffer, QString& outError);
-    // v2 "files" offers: {version:2, id, type:"files", source, total_size, files:[{path,size,dir,mtime}]}
+    // v2 "files" offers: {version:2, id, type:"files", source, total_size,
+    // files:[{path,size,dir,mtime}]}
     static bool parseMultiFileOffer(const QJsonObject& obj, FileOffer& outOffer, QString& outError);
     static QString sanitizeFileName(const QString& name);
     // A path in directory that neither exists nor has a pending ".part".
@@ -88,7 +89,7 @@ private:
         QString offerId;
         QString name;
         qint64 size = 0;
-        int index = -1;  // -1 = legacy single-file route without an index
+        int index = -1; // -1 = legacy single-file route without an index
     };
 
     struct Transfer

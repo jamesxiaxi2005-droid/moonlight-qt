@@ -109,8 +109,7 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
       m_AbsoluteMouseMode(prefs.absoluteMouseMode),
       m_MouseSpeedScale(qBound(StreamingPreferences::MIN_MOUSESPEEDSCALE, prefs.mouseSpeedScale,
                                StreamingPreferences::MAX_MOUSESPEEDSCALE)),
-      m_MouseResidualX(0.0f), m_MouseResidualY(0.0f),
-      m_AbsoluteTouchMode(prefs.absoluteTouchMode),
+      m_MouseResidualX(0.0f), m_MouseResidualY(0.0f), m_AbsoluteTouchMode(prefs.absoluteTouchMode),
       m_DisabledTouchFeedback(false),
 #ifdef HAVE_WINDOWS_PEN_INPUT
       m_WindowsPenWindow(nullptr), m_WindowsPenSubclassContext(nullptr), m_WindowsPenPointerId(0),

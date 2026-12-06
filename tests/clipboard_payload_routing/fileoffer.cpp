@@ -64,9 +64,8 @@ QByteArray offerJson(const QString& id, const QString& name, double size,
 }
 
 QByteArray multiOfferJson(const QString& id, const QStringList& paths, const QList<qint64>& sizes,
-                       const QString& source = QStringLiteral("clipboard"),
-                       const QString& type = QStringLiteral("files"),
-                       bool wrongTotal = false)
+                          const QString& source = QStringLiteral("clipboard"),
+                          const QString& type = QStringLiteral("files"), bool wrongTotal = false)
 {
     QJsonArray files;
     qint64 total = 0;
@@ -184,35 +183,31 @@ bool runFileOfferTests(QTextStream& err)
     {
         FileOffer offer;
         QString error;
-        const QByteArray multi = multiOfferJson(
-            kId, { "a.txt", "sub/b.txt" }, { 5, 7 });
-        ok &= check(FileOfferReceiver::parseOffer(multi, offer, error) && offer.entries.size() == 2 &&
-                        offer.entries[0].path == "a.txt" && offer.entries[0].size == 5 &&
-                        offer.entries[1].path == "sub/b.txt" && offer.entries[1].size == 7 &&
-                        offer.size == 12,
+        const QByteArray multi = multiOfferJson(kId, { "a.txt", "sub/b.txt" }, { 5, 7 });
+        ok &= check(FileOfferReceiver::parseOffer(multi, offer, error) &&
+                        offer.entries.size() == 2 && offer.entries[0].path == "a.txt" &&
+                        offer.entries[0].size == 5 && offer.entries[1].path == "sub/b.txt" &&
+                        offer.entries[1].size == 7 && offer.size == 12,
                     "v2 files offer parses", err);
         ok &= check(FileOfferReceiver::parseOffer(
-                        multiOfferJson(kId, { "dir" }, { -1 }, QStringLiteral("clipboard")),
-                        offer, error) &&
+                        multiOfferJson(kId, { "dir" }, { -1 }, QStringLiteral("clipboard")), offer,
+                        error) &&
                         offer.entries.size() == 1 && offer.entries[0].dir,
                     "v2 directory entry marked as dir", err);
-        ok &= check(!FileOfferReceiver::parseOffer(
-                        multiOfferJson(kId, { "a.txt" }, { 5 }, QStringLiteral("clipboard"),
-                                       QStringLiteral("files"), true),
-                        offer, error),
+        ok &= check(!FileOfferReceiver::parseOffer(multiOfferJson(kId, { "a.txt" }, { 5 },
+                                                                  QStringLiteral("clipboard"),
+                                                                  QStringLiteral("files"), true),
+                                                   offer, error),
                     "v2 total_size mismatch rejected", err);
-        ok &= check(!FileOfferReceiver::parseOffer(
-                        multiOfferJson(kId, {}, {}), offer, error),
+        ok &= check(!FileOfferReceiver::parseOffer(multiOfferJson(kId, {}, {}), offer, error),
                     "v2 empty files rejected", err);
-        ok &= check(!FileOfferReceiver::parseOffer(
-                        multiOfferJson(kId, { "../../x" }, { 1 }),
-                        offer, error) == false,
+        ok &= check(!FileOfferReceiver::parseOffer(multiOfferJson(kId, { "../../x" }, { 1 }), offer,
+                                                   error) == false,
                     "v2 keeps relative paths for later sanitizing", err);
-        ok &= check(
-            !FileOfferReceiver::parseOffer(
-                multiOfferJson(kId, { "a" }, { 1 }, QString(), QStringLiteral("folder")), offer,
-                error),
-            "unknown v2 type rejected", err);
+        ok &= check(!FileOfferReceiver::parseOffer(
+                        multiOfferJson(kId, { "a" }, { 1 }, QString(), QStringLiteral("folder")),
+                        offer, error),
+                    "unknown v2 type rejected", err);
     }
 
     {
@@ -331,12 +326,11 @@ bool runFileOfferTests(QTextStream& err)
         receiver.handleOffer(multiOfferJson(kId2, { "a.txt", "sub/b.txt" }, { 3, 4 }));
         ok &= check(waitUntil([&] { return server.sockets.size() >= base + 1; }),
                     "v2 offer opens a download", err);
-        ok &= check(server.requestLines.value(base).startsWith(
-                        "GET /api/v1/file-transfer/" + kId2.toLatin1() + "/"),
+        ok &= check(server.requestLines.value(base).startsWith("GET /api/v1/file-transfer/" +
+                                                               kId2.toLatin1() + "/"),
                     "v2 entry request carries the index", err);
         server.respond(base, "abc");
-        ok &= check(waitUntil([&] { return finished.size() == 1; }),
-                    "v2 first entry saved", err);
+        ok &= check(waitUntil([&] { return finished.size() == 1; }), "v2 first entry saved", err);
         ok &= check(QFileInfo(finished.value(0)).fileName() == "a.txt" &&
                         QFileInfo(finished.value(0)).absolutePath() ==
                             QDir(dir.path()).absolutePath(),

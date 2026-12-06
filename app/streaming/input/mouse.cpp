@@ -230,8 +230,7 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
             m_MouseResidualX = scaledX - float(outX);
             m_MouseResidualY = scaledY - float(outY);
             LiSendMouseMoveEvent(outX, outY);
-        }
-        else {
+        } else {
             m_MouseResidualX = 0.0f;
             m_MouseResidualY = 0.0f;
             LiSendMouseMoveEvent(xrel, yrel);
