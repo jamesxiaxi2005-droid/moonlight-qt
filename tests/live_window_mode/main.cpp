@@ -189,6 +189,9 @@ struct Input
     bool isPointerRegionLockEnabled() const { return region; }
     bool isSystemKeyCaptureEnabledForWindow() const { return systemKeys; }
     void setAbsoluteMouseMode(bool value) { desktop = value; }
+    // Applied when the overlay menu closes; recorded so the test can assert it.
+    float mouseSpeedScale = 1.0f;
+    void setMouseSpeedScale(float value) { mouseSpeedScale = value; }
     void raiseAllKeys() {}
 };
 class StreamStatsModel
@@ -294,6 +297,7 @@ public:
         void setOverlayMenuPosition(int) {}
         void save() {}
         bool muteOnFocusLoss = false, resolutionMatchWindow = false;
+        float mouseSpeedScale = 1.0f;
     } preferences;
     Preferences* m_Preferences = &preferences;
     void reloadOverlayMenuOptions() {}
