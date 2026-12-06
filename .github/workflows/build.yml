@@ -143,8 +143,17 @@ jobs:
           BASE=$(git merge-base "origin/$BASE_REF" HEAD)
         elif [ "$EVENT_NAME" = "push" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
           BASE=$BEFORE
-        else
+        elif git rev-parse --verify --quiet origin/master >/dev/null; then
           BASE=$(git merge-base origin/master HEAD)
+        elif git rev-parse --verify --quiet origin/HEAD >/dev/null; then
+          # Forks usually have no 'master'; fall back to whatever the default
+          # branch is. Without this the job dies on 'Not a valid object name'
+          # and reports a formatting failure it never evaluated.
+          BASE=$(git merge-base origin/HEAD HEAD)
+        else
+          # No comparable branch at all (a fresh fork or a shallow clone):
+          # check what this commit changed against its parent instead.
+          BASE=$(git rev-parse --verify --quiet HEAD^ || git rev-list --max-parents=0 HEAD)
         fi
         echo "格式检查基线: $BASE (event=$EVENT_NAME)"
         # git clang-format --diff 只对 diff 触及的行重排并报告结果,不改工作区。
