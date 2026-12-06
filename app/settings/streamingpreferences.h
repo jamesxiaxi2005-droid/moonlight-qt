@@ -251,6 +251,10 @@ public:
     Q_PROPERTY(bool enableMdns MEMBER enableMdns NOTIFY enableMdnsChanged)
     Q_PROPERTY(bool quitAppAfter MEMBER quitAppAfter NOTIFY quitAppAfterChanged)
     Q_PROPERTY(bool absoluteMouseMode MEMBER absoluteMouseMode NOTIFY absoluteMouseModeChanged)
+    // Relative mouse motion is multiplied by this before it reaches the host.
+    // The host replays deltas through its own pointer acceleration curve, so
+    // a client and host with different Pointer Speed feel different speeds.
+    Q_PROPERTY(float mouseSpeedScale MEMBER mouseSpeedScale NOTIFY mouseSpeedScaleChanged)
     Q_PROPERTY(bool showLocalCursor MEMBER showLocalCursor NOTIFY showLocalCursorChanged)
     Q_PROPERTY(bool absoluteTouchMode MEMBER absoluteTouchMode NOTIFY absoluteTouchModeChanged)
     Q_PROPERTY(bool enableNativeTouchpad MEMBER enableNativeTouchpad NOTIFY enableNativeTouchpadChanged)
@@ -348,6 +352,11 @@ public:
     bool enableMdns;
     bool quitAppAfter;
     bool absoluteMouseMode;
+    // 0.1 - 3.0, 1.0 leaves the deltas untouched.
+    float mouseSpeedScale;
+
+    static constexpr float MIN_MOUSESPEEDSCALE = 0.1f;
+    static constexpr float MAX_MOUSESPEEDSCALE = 3.0f;
     bool showLocalCursor;
     bool absoluteTouchMode;
     bool enableNativeTouchpad;
@@ -439,6 +448,7 @@ signals:
     void enableMdnsChanged();
     void quitAppAfterChanged();
     void absoluteMouseModeChanged();
+    void mouseSpeedScaleChanged();
     void showLocalCursorChanged();
     void absoluteTouchModeChanged();
     void enableNativeTouchpadChanged();

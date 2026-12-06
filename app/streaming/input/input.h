@@ -531,6 +531,12 @@ private:
     int m_StreamWidth;
     int m_StreamHeight;
     bool m_AbsoluteMouseMode;
+    // Relative motion scaling. Fractional deltas are carried between events so
+    // slow movement is not rounded away to zero (which would feel like the
+    // pointer sticking).
+    float m_MouseSpeedScale;
+    float m_MouseResidualX;
+    float m_MouseResidualY;
     bool m_AbsoluteTouchMode;
     bool m_DisabledTouchFeedback;
 

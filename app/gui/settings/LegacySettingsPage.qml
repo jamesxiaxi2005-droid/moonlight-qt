@@ -426,6 +426,44 @@ Column {
             onToggled: function(value) { StreamingPreferences.absoluteMouseMode = value }
         }
 
+        SettingsRow {
+            id: mouseSpeedRow
+            title: qsTr("Mouse speed")
+            searchKeywords: "mouse speed speed dpi sensitivity pointer accelerate host feel"
+            description: qsTr("Multiplies the mouse movement sent to the host while streaming. The host replays it through its own pointer settings, so raise this when the remote pointer feels slower than your own desktop. 100% leaves it untouched.")
+
+            Row {
+                width: Math.min(360, Math.max(220, mouseSpeedRow.width - Theme.spaceMd * 2))
+                height: Math.max(mouseSpeedSlider.implicitHeight, mouseSpeedValue.implicitHeight)
+                spacing: Theme.spaceSm
+
+                HardSlider {
+                    id: mouseSpeedSlider
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - mouseSpeedValue.width - parent.spacing
+                    from: 10
+                    to: 300
+                    stepSize: 5
+                    snapMode: Slider.SnapAlways
+                    value: Math.round(Number(StreamingPreferences.mouseSpeedScale) * 100)
+                    Accessible.name: mouseSpeedRow.title
+                    onMoved: StreamingPreferences.mouseSpeedScale = Math.round(value) / 100.0
+                }
+
+                Text {
+                    id: mouseSpeedValue
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 60
+                    text: Math.round(mouseSpeedSlider.value) + "%"
+                    color: Theme.accent
+                    font.family: Theme.fontMono
+                    font.pointSize: Theme.fontBody
+                    font.weight: Font.DemiBold
+                    horizontalAlignment: Text.AlignRight
+                }
+            }
+        }
+
         ToggleRow {
             searchKeywords: "mouse pointer cursor Show local cursor"
             title: qsTr("Show local cursor")
