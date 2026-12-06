@@ -6711,6 +6711,15 @@ void Session::start()
                 });
         connect(m_ClipboardHelper, &ClipboardHelperClient::helperLost, this,
                 [this] { onClipboardHelperLost(); });
+        connect(m_ClipboardHelper, &ClipboardHelperClient::clipboardFrameRejected, this,
+                [this](int reason) {
+                    // -2 is the host saying it has no clipboard channel. Saying so
+                    // once is better than a paste that silently does nothing.
+                    if (reason == -2) {
+                        showStreamingToast(
+                            tr("This host does not support clipboard sync."), 4000);
+                    }
+                });
         m_ClipboardHelper->start();
     } else if (m_ClipboardHelper == nullptr) {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Clipboard sync disabled in settings");

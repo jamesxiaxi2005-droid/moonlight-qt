@@ -54,6 +54,11 @@ private:
     static constexpr int MAX_RESTART_ATTEMPTS = 3;
     static constexpr quint32 RESTART_DELAY_MS = 1000;
 
+    // The last LiSendClipboardData failure reported upward; 0 means none since
+    // the last successful frame. Keeps a rejected frame from raising a toast
+    // on every clipboard change.
+    int m_LastRejectedReason = 0;
+
     QString findHelperExecutable() const;
     bool sendCurrentConfig();
     bool startProcess();
