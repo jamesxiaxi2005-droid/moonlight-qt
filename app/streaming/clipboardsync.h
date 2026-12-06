@@ -228,7 +228,7 @@ public:
     // payload. Buffer is only valid for the duration of the call; we copy.
     void handleIncomingFrame(const char* data, int length);
 
-    // Emits a KIND_FILE_LIST frame (see FileUploader::fileListReady).
+    // Emits a file-list frame (see FileOfferSender::offerReady).
     void sendFileList(const QByteArray& payload);
 
     // Bumped by every local clipboard change and inbound apply.

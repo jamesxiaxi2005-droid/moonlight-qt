@@ -2,8 +2,8 @@
 #include "streaming/clipboardsync.h"
 #include "streaming/clipboardipc.h"
 #include "streaming/fileofferreceiver.h"
+#include "streaming/fileoffersender.h"
 #include "streaming/filepullresponder.h"
-#include "streaming/fileuploader.h"
 #include "streaming/clipboardfilesreceiver.h"
 
 #include <QByteArray>
@@ -195,25 +195,22 @@ public slots:
         }
 
         if (message.type == ClipboardIpc::MessageType::UploadFiles) {
-            if (m_Uploader == nullptr) {
+            if (m_OfferSender == nullptr) {
                 writeProtocolLine(
                     ClipboardIpc::encodeError(message.sequence, QStringLiteral("not-ready"),
                                               QStringLiteral("clipboard sync is not configured")));
                 return;
             }
-            UploadRequest request;
-            request.paths = message.upload.paths;
-            request.intent = message.upload.intent;
-            request.x = message.upload.x;
-            request.y = message.upload.y;
-            m_Uploader->start(request);
+            // Drops and copies take the same route: offer the metadata, let the
+            // host pull the bytes when it pastes.
+            m_OfferSender->offer(message.upload.paths);
             return;
         }
 
         if (message.type == ClipboardIpc::MessageType::CancelTransfers) {
-            if (m_Uploader != nullptr) {
-                m_Uploader->cancel();
-            }
+            // Nothing is uploaded up front any more: an offer is metadata only
+            // and each chunk is answered on demand, so there is nothing to
+            // cancel here. The host drops the offer when its TTL expires.
             return;
         }
 
@@ -296,45 +293,27 @@ private:
             m_PullResponder = new FilePullResponder(context, this);
             connect(engine, &ClipboardSync::filePullRequested, m_PullResponder,
                     &FilePullResponder::handleRequest, Qt::QueuedConnection);
-            // Uploads run on the GUI thread too; the finished file list is handed
-            // to the engine thread, which owns the outbound frame path.
-            m_Uploader = new FileUploader(context, this);
-            connect(m_Uploader, &FileUploader::fileListReady, this, [this](QByteArray payload) {
-                postToEngine(
-                    [engine = m_ClipboardEngine, payload] { engine->sendFileList(payload); });
-            });
-            connect(m_Uploader, &FileUploader::started, this,
-                    [this](QString id, int count, qint64 total) {
-                        sendUploadEvent(ClipboardIpc::TransferState::Started, id, count, 0, total);
+            // Copies become a metadata-only offer; the host pulls the bytes
+            // when something pastes them.
+            m_OfferSender = new FileOfferSender(this);
+            connect(m_OfferSender, &FileOfferSender::offerReady, this,
+                    [this](QByteArray payload, QString offerId, QStringList localPaths) {
+                        m_PullResponder->setOfferedFiles(offerId, localPaths);
+                        postToEngine([engine = m_ClipboardEngine, payload] {
+                            if (engine != nullptr) {
+                                engine->sendFileList(payload);
+                            }
+                        });
                     });
-            connect(m_Uploader, &FileUploader::progress, this,
-                    [this](QString id, qint64 sent, qint64 total) {
-                        sendUploadEvent(ClipboardIpc::TransferState::Progress, id, 0, sent, total);
-                    });
-            connect(m_Uploader, &FileUploader::finished, this,
-                    [this](QString id, int count, qint64 total) {
-                        sendUploadEvent(ClipboardIpc::TransferState::Finished, id, count, total,
-                                        total);
-                    });
-            connect(m_Uploader, &FileUploader::failed, this, [this](QString id, QString error) {
-                sendUploadEvent(ClipboardIpc::TransferState::Failed, id, 0, 0, -1, error);
-            });
-            connect(m_Uploader, &FileUploader::superseded, this, [this](QString id) {
-                // Empty error: replaced by a newer copy, nothing to report.
-                sendUploadEvent(ClipboardIpc::TransferState::Failed, id, 0, 0, -1, QString());
+            connect(m_OfferSender, &FileOfferSender::failed, this, [this](QString error) {
+                sendCopiedFilesEvent(ClipboardIpc::TransferState::Failed, 0, error);
             });
             // File copy/paste. Copies are detected on the engine thread and
             // uploaded from here; host file lists download here and are applied
             // back on the engine thread, which owns the clipboard.
             connect(
                 engine, &ClipboardSync::localFilesCopied, this,
-                [this](QStringList paths) {
-                    UploadRequest request;
-                    request.paths = paths;
-                    request.intent = QStringLiteral("clipboard");
-                    request.maxTotalBytes = ClipboardFilesReceiver::MAX_TOTAL_BYTES;
-                    m_Uploader->start(request);
-                },
+                [this](QStringList paths) { m_OfferSender->offer(paths); },
                 Qt::QueuedConnection);
             m_FilesReceiver = new ClipboardFilesReceiver(context, this);
             connect(
@@ -382,7 +361,6 @@ private:
                 engine->setHostContext(context);
             });
             m_FileOffers->setHostContext(context);
-            m_Uploader->setHostContext(context);
             m_FilesReceiver->setHostContext(context);
         }
 
@@ -404,20 +382,6 @@ private:
         event.direction = ClipboardIpc::TransferDirection::Download;
         event.id = QLatin1String(ClipboardIpc::COPIED_FILES_ID);
         event.count = count;
-        event.error = error;
-        writeProtocolLine(ClipboardIpc::encodeTransferEvent(m_NextSequence++, event));
-    }
-
-    void sendUploadEvent(ClipboardIpc::TransferState state, const QString& id, int count,
-                         qint64 bytes, qint64 size, const QString& error = QString())
-    {
-        ClipboardIpc::TransferEvent event;
-        event.state = state;
-        event.direction = ClipboardIpc::TransferDirection::Upload;
-        event.id = id;
-        event.count = count;
-        event.bytes = bytes;
-        event.size = size;
         event.error = error;
         writeProtocolLine(ClipboardIpc::encodeTransferEvent(m_NextSequence++, event));
     }
@@ -474,7 +438,7 @@ private:
     ClipboardSync* m_ClipboardEngine = nullptr;
     FileOfferReceiver* m_FileOffers = nullptr;
     FilePullResponder* m_PullResponder = nullptr;
-    FileUploader* m_Uploader = nullptr;
+    FileOfferSender* m_OfferSender = nullptr;
     ClipboardFilesReceiver* m_FilesReceiver = nullptr;
     quint64 m_FilesRevision = 0;
     // Touched from snapshot threads (inline frames) and the GUI thread (REF

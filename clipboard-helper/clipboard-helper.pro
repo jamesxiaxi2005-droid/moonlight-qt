@@ -15,7 +15,7 @@ SOURCES += \
     ../app/streaming/clipboardsync.cpp \
     ../app/streaming/fileofferreceiver.cpp \
     ../app/streaming/filepullresponder.cpp \
-    ../app/streaming/fileuploader.cpp \
+    ../app/streaming/fileoffersender.cpp \
     ../app/streaming/clipboardfilesreceiver.cpp
 
 macx:SOURCES += macos.mm
@@ -27,7 +27,7 @@ HEADERS += \
     ../app/streaming/clipboardsync.h \
     ../app/streaming/fileofferreceiver.h \
     ../app/streaming/filepullresponder.h \
-    ../app/streaming/fileuploader.h \
+    ../app/streaming/fileoffersender.h \
     ../app/streaming/clipboardfilesreceiver.h
 
 unix:!macx {

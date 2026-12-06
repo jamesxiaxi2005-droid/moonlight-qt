@@ -7,7 +7,8 @@
 
 bool runClipboardRegression(QTextStream& err);
 bool runFileOfferTests(QTextStream& err);
-bool runFileUploadTests(QTextStream& err);
+bool runFileOfferSenderTests(QTextStream& err);
+bool runFilePullTests(QTextStream& err);
 bool runFileCopyTests(QTextStream& err);
 
 namespace {
@@ -74,8 +75,8 @@ int main(int argc, char* argv[])
 
     ok &= runClipboardRegression(err);
     ok &= runFileOfferTests(err);
-    ok &= runFileUploadTests(err);
     ok &= runFileCopyTests(err);
+    ok &= runFileOfferSenderTests(err);
     ok &= runFilePullTests(err);
 
     if (!ok) {

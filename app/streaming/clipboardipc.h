@@ -10,7 +10,7 @@ namespace ClipboardIpc {
 
 static constexpr int PROTOCOL_VERSION = 1;
 static constexpr int MAX_LINE_BYTES = 1024 * 1024;
-// Paths per uploadFiles message; matches FileUploader::MAX_FILES.
+// Paths per uploadFiles message; matches FileOfferSender::MAX_ENTRIES.
 static constexpr int MAX_UPLOAD_PATHS = 1000;
 // TransferEvent id for files copied on the host and placed on our clipboard.
 static constexpr const char COPIED_FILES_ID[] = "copied-files";

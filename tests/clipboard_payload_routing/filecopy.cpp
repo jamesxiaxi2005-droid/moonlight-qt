@@ -1,7 +1,6 @@
 #include "streaming/clipboardfilesreceiver.h"
 #include "streaming/clipboardipc.h"
 #include "streaming/clipboardsync.h"
-#include "streaming/fileuploader.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -359,25 +358,6 @@ bool runFileCopyTests(QTextStream& err)
     ok &= check(QDir::cleanPath(ClipboardFilesReceiver::defaultRootDirectory()) !=
                     QDir::cleanPath(QDir::tempPath()),
                 "copies live in a persistent app folder, not a temp folder deleted at exit", err);
-
-    {
-        QTemporaryDir dir;
-        QFile big(dir.filePath("big.bin"));
-        big.open(QIODevice::WriteOnly);
-        big.resize(11);
-        big.close();
-        FileUploader uploader(context);
-        QStringList failures;
-        QObject::connect(&uploader, &FileUploader::failed,
-                         [&](QString, QString e) { failures.append(e); });
-        UploadRequest request;
-        request.paths = { dir.filePath("big.bin") };
-        request.intent = QStringLiteral("clipboard");
-        request.maxTotalBytes = 10;
-        uploader.start(request);
-        ok &= check(failures.size() == 1 && !uploader.isBusy(),
-                    "copy uploads respect their size cap", err);
-    }
 
     return ok;
 }
