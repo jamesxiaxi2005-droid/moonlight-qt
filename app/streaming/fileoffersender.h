@@ -50,8 +50,8 @@ public:
     static bool isSafeComponent(const QString& name);
 
     // Builds the offer JSON. Empty on failure.
-    QByteArray buildOffer(const QStringList& paths, QString& outOfferId,
-                          QStringList& outLocalPaths, QString& outError) const;
+    QByteArray buildOffer(const QStringList& paths, QString& outOfferId, QStringList& outLocalPaths,
+                          QString& outError) const;
 
 public slots:
     // Offers the given paths. Emits offerReady with the frame payload, or

@@ -313,8 +313,7 @@ private:
             // back on the engine thread, which owns the clipboard.
             connect(
                 engine, &ClipboardSync::localFilesCopied, this,
-                [this](QStringList paths) { m_OfferSender->offer(paths); },
-                Qt::QueuedConnection);
+                [this](QStringList paths) { m_OfferSender->offer(paths); }, Qt::QueuedConnection);
             m_FilesReceiver = new ClipboardFilesReceiver(context, this);
             connect(
                 engine, &ClipboardSync::fileListReceived, this,

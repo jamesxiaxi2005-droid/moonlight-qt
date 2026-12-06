@@ -30,7 +30,7 @@ QStringList pathsOf(const QJsonArray& entries)
     return out;
 }
 
-}  // namespace
+} // namespace
 
 bool runFileOfferSenderTests(QTextStream& err)
 {
@@ -48,11 +48,10 @@ bool runFileOfferSenderTests(QTextStream& err)
         ok &= check(FileOfferSender::isSafeComponent("notes.txt") &&
                         FileOfferSender::isSafeComponent(QString::fromUtf8("存档.sav")),
                     "plain names are safe", err);
-        ok &= check(!FileOfferSender::isSafeComponent("a/b") &&
-                        !FileOfferSender::isSafeComponent("a:b") &&
-                        !FileOfferSender::isSafeComponent("..") &&
-                        !FileOfferSender::isSafeComponent(""),
-                    "separators and traversal rejected", err);
+        ok &= check(
+            !FileOfferSender::isSafeComponent("a/b") && !FileOfferSender::isSafeComponent("a:b") &&
+                !FileOfferSender::isSafeComponent("..") && !FileOfferSender::isSafeComponent(""),
+            "separators and traversal rejected", err);
         ok &= check(!FileOfferSender::isSafeComponent("trail.") &&
                         !FileOfferSender::isSafeComponent("trail "),
                     "trailing dot or space rejected", err);
@@ -76,8 +75,8 @@ bool runFileOfferSenderTests(QTextStream& err)
         QStringList relative, local;
         qint64 total = 0;
         QString error;
-        ok &= check(FileOfferSender::buildEntries({ dir.filePath("tree") }, entries, relative, local,
-                                                  total, error),
+        ok &= check(FileOfferSender::buildEntries({ dir.filePath("tree") }, entries, relative,
+                                                  local, total, error),
                     "folder expands", err);
         const QStringList order = pathsOf(entries);
         ok &= check(order.indexOf("tree") == 0 && order.indexOf("tree/sub") == 1 &&
@@ -100,8 +99,8 @@ bool runFileOfferSenderTests(QTextStream& err)
         FileOfferSender sender;
         QString offerId, error;
         QStringList localPaths;
-        const QByteArray payload = sender.buildOffer({ dir.filePath("one.bin") }, offerId,
-                                                     localPaths, error);
+        const QByteArray payload =
+            sender.buildOffer({ dir.filePath("one.bin") }, offerId, localPaths, error);
         const QJsonObject offer = QJsonDocument::fromJson(payload).object();
         ok &= check(!payload.isEmpty() && offer.value(QStringLiteral("id")).toString() == offerId &&
                         offerId.size() == 64,
@@ -118,10 +117,10 @@ bool runFileOfferSenderTests(QTextStream& err)
         QStringList localPaths;
         ok &= check(sender.buildOffer({}, offerId, localPaths, error).isEmpty() && !error.isEmpty(),
                     "empty offer rejected", err);
-        ok &= check(sender.buildOffer({ "C:/definitely/not/here" }, offerId, localPaths, error)
-                            .isEmpty() &&
-                        !error.isEmpty(),
-                    "missing path rejected", err);
+        ok &= check(
+            sender.buildOffer({ "C:/definitely/not/here" }, offerId, localPaths, error).isEmpty() &&
+                !error.isEmpty(),
+            "missing path rejected", err);
     }
 
     return ok;

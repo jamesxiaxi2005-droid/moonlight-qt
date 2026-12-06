@@ -26,7 +26,7 @@ bool isReservedDeviceName(const QString& stem)
     return kReserved.contains(stem.trimmed().toLower());
 }
 
-}  // namespace
+} // namespace
 
 FileOfferSender::FileOfferSender(QObject* parent) : QObject(parent) {}
 
@@ -99,7 +99,8 @@ bool FileOfferSender::appendPath(const QString& absolute, const QString& relativ
         QJsonObject entry{ { QStringLiteral("path"), relative },
                            { QStringLiteral("size"), double(dir ? 0 : size) },
                            { QStringLiteral("dir"), dir },
-                           { QStringLiteral("mtime"), double(info.lastModified().toSecsSinceEpoch()) } };
+                           { QStringLiteral("mtime"),
+                             double(info.lastModified().toSecsSinceEpoch()) } };
         outEntries.append(entry);
         outRelativePaths.append(relative);
         outLocalPaths.append(dir ? QString() : absolute);
@@ -113,10 +114,9 @@ bool FileOfferSender::appendPath(const QString& absolute, const QString& relativ
         // Parents first: list this folder, then walk into it depth first, which
         // is the order the host requires for every parent to precede its children.
         QDir dir(absolute);
-        const QFileInfoList children =
-            dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden |
-                                  QDir::System,
-                              QDir::Name | QDir::DirsFirst);
+        const QFileInfoList children = dir.entryInfoList(
+            QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System,
+            QDir::Name | QDir::DirsFirst);
         for (const QFileInfo& child : children) {
             const QString childRelative = relative + QLatin1Char('/') + child.fileName();
             if (!appendPath(child.absoluteFilePath(), childRelative, depth + 1, outEntries,
