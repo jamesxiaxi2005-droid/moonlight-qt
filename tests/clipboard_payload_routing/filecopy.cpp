@@ -55,7 +55,7 @@ bool waitUntil(const std::function<bool()>& condition)
     return condition();
 }
 
-QByteArray kind5(const QByteArray& payload)
+QByteArray kindFile(const QByteArray& payload)
 {
     QByteArray frame;
     frame.append(char(1));
@@ -220,13 +220,13 @@ bool runFileCopyTests(QTextStream& err)
                          [&](QByteArray p) { lists.append(p); });
         sync.start();
         QMetaObject::invokeMethod(&sync, "onIncomingFrame", Qt::DirectConnection,
-                                  Q_ARG(QByteArray, kind5("{\"intent\":\"clipboard\"}")));
+                                  Q_ARG(QByteArray, kindFile("{\"intent\":\"clipboard\"}")));
         ok &= check(lists.isEmpty(), "host file lists ignored unless files are enabled", err);
         ClipboardSyncPolicy policy;
         policy.files = true;
         sync.setPolicy(policy);
         QMetaObject::invokeMethod(&sync, "onIncomingFrame", Qt::DirectConnection,
-                                  Q_ARG(QByteArray, kind5("{\"intent\":\"clipboard\"}")));
+                                  Q_ARG(QByteArray, kindFile("{\"intent\":\"clipboard\"}")));
         ok &= check(lists.size() == 1, "host file list forwarded when files are enabled", err);
     }
 

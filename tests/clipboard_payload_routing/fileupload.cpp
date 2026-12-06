@@ -284,7 +284,7 @@ bool runFileUploadTests(QTextStream& err)
         sync.sendFileList("{\"manifest\":\"x\"}");
         ok &= check(sent.size() == 1 && sent[0][1] == ClipboardSync::KIND_FILE_LIST &&
                         sent[0].mid(10) == "{\"manifest\":\"x\"}",
-                    "file list sent as kind 5", err);
+                    "file list sent on the host's file kind", err);
     }
 
     {
