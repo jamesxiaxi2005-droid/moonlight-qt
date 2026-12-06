@@ -181,9 +181,10 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/octet-stream"));
 
+    const qint64 sentBytes = chunk.size();
     QNetworkReply* reply = nam()->post(request, chunk);
     m_InFlight.insert(reply, ticket);
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, sentBytes]() {
         const QString finishedTicket = m_InFlight.take(reply);
         reply->deleteLater();
         if (reply->error() != QNetworkReply::NoError) {
@@ -201,7 +202,7 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
             emit chunkFailed(finishedTicket, reason);
             return;
         }
-        emit chunkSent(finishedTicket, chunk.size());
+        emit chunkSent(finishedTicket, sentBytes);
     });
 
     ClipboardLog::info("FilePullResponder: sending %lld bytes of %s (offset %lld)",
