@@ -64,12 +64,16 @@ public:
     QList<QByteArray> requests;
     QList<QByteArray> bodies;
 
-    void respond(int index, int status = 200)
+    void respond(int index, int status = 200, const QByteArray& errorWord = QByteArray())
     {
         if (index >= sockets.size() || sockets[index].isNull())
             return;
-        sockets[index]->write("HTTP/1.1 " + QByteArray::number(status) +
-                              " OK\r\nContent-Length: 0\r\n\r\n");
+        QByteArray head = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Length: 0\r\n";
+        if (!errorWord.isEmpty()) {
+            head += "X-File-Transfer-Error: " + errorWord + "\r\n";
+        }
+        head += "\r\n";
+        sockets[index]->write(head);
         sockets[index]->flush();
     }
 
@@ -206,6 +210,58 @@ bool runFilePullTests(QTextStream& err)
         ok &= check(waitUntil([&] { return !sent.isEmpty() || !failed.isEmpty(); }) &&
                         failed.isEmpty(),
                     "HTTP 204 counts as the chunk being accepted", err);
+    }
+
+    {
+        // A named failure: the host puts its reason in X-File-Transfer-Error and
+        // answers non-2xx. The word has to reach the caller, not the status code.
+        QTemporaryDir dir;
+        const QString filePath = dir.filePath("payload.bin");
+        QFile file(filePath);
+        ok &= check(file.open(QIODevice::WriteOnly) && file.write("0123456789") == 10,
+                    "error-header fixture file written", err);
+        file.close();
+
+        FilePullResponder responder(host);
+        responder.setOfferedFiles(kId, { filePath });
+        QStringList sent, failedWords;
+        QObject::connect(&responder, &FilePullResponder::chunkSent,
+                         [&](QString t, qint64) { sent.append(t); });
+        QObject::connect(&responder, &FilePullResponder::chunkFailed,
+                         [&](QString, QString why) { failedWords.append(why); });
+
+        responder.handleRequest(pullJson("ticketErr", kId, 0, 0, 4));
+        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }), "error chunk posted", err);
+        server.respond(0, 410, "expired");
+        ok &= check(waitUntil([&] { return !failedWords.isEmpty(); }) && sent.isEmpty(),
+                    "a named error fails the chunk", err);
+        ok &= check(failedWords.value(0) == QStringLiteral("expired"),
+                    "the host's own error word is reported", err);
+    }
+
+    {
+        // An unlabelled 4xx still fails: a missing error header must not read as
+        // success, which would hide a real failure worse than the 204 bug did.
+        QTemporaryDir dir;
+        const QString filePath = dir.filePath("payload.bin");
+        QFile file(filePath);
+        ok &= check(file.open(QIODevice::WriteOnly) && file.write("0123456789") == 10,
+                    "bare-4xx fixture file written", err);
+        file.close();
+
+        FilePullResponder responder(host);
+        responder.setOfferedFiles(kId, { filePath });
+        QStringList sent, failedWords;
+        QObject::connect(&responder, &FilePullResponder::chunkSent,
+                         [&](QString t, qint64) { sent.append(t); });
+        QObject::connect(&responder, &FilePullResponder::chunkFailed,
+                         [&](QString, QString why) { failedWords.append(why); });
+
+        responder.handleRequest(pullJson("ticketBare", kId, 0, 0, 4));
+        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }), "bare 4xx posted", err);
+        server.respond(0, 404);
+        ok &= check(waitUntil([&] { return !failedWords.isEmpty(); }) && sent.isEmpty(),
+                    "a bare 4xx without an error header still fails", err);
     }
 
     {

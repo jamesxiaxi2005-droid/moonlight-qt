@@ -194,12 +194,25 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
             emit chunkFailed(finishedTicket, reply->errorString());
             return;
         }
+        // The host answers a good chunk with 204 No Content: it hands the bytes
+        // to the waiting paste reader and closes this POST with an empty body
+        // (file_transfer_pull.cpp, handle_chunk). Its failure vocabulary is a
+        // closed enum carried in X-File-Transfer-Error, so an error header
+        // means the chunk did not land and the word itself is the reason.
+        const QByteArray errorHeader =
+            reply->rawHeader(QByteArrayLiteral("X-File-Transfer-Error"));
+        if (!errorHeader.isEmpty()) {
+            const QString reason = QString::fromUtf8(errorHeader);
+            ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
+                               finishedTicket.toUtf8().constData(), reason.toUtf8().constData());
+            emit chunkFailed(finishedTicket, reason);
+            return;
+        }
+        // No error word: judge by status class instead of a whitelist. Anything
+        // outside 2xx is still a failure this build does not name, and treating
+        // it as success would hide a real one.
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        // 204 No Content is the host's success answer here: Sunshine writes the
-        // chunk to the waiting paste reader and then closes this POST with an
-        // empty body (file_transfer_pull.cpp, handle_chunk). Treating anything
-        // but 200 as a failure turned every good chunk into a warning.
-        if (status != 200 && status != 204) {
+        if (status < 200 || status > 299) {
             const QString reason = QStringLiteral("host answered HTTP %1").arg(status);
             ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
                                finishedTicket.toUtf8().constData(), reason.toUtf8().constData());
