@@ -187,7 +187,13 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
     connect(reply, &QNetworkReply::finished, this, [this, reply, sentBytes]() {
         const QString finishedTicket = m_InFlight.take(reply);
         reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError) {
+        // A 4xx or 5xx arrives as a QNetworkReply error, so asking the reply for
+        // its own error first would hide the host's word behind Qt's generic
+        // text ("the server replied: ..."). An HTTP status means the request
+        // completed and the status decides; only a reply with no status at all
+        // failed at the transport level.
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status == 0) {
             ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
                                finishedTicket.toUtf8().constData(),
                                reply->errorString().toUtf8().constData());
@@ -210,7 +216,6 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
         // No error word: judge by status class instead of a whitelist. Anything
         // outside 2xx is still a failure this build does not name, and treating
         // it as success would hide a real one.
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status < 200 || status > 299) {
             // 4xx/5xx is the host saying no; 1xx/3xx means the request itself went
             // somewhere else. Both fail the chunk, but the two are different
