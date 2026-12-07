@@ -66,15 +66,34 @@ public:
 
     void respond(int index, int status = 200, const QByteArray& errorWord = QByteArray())
     {
-        if (index >= sockets.size() || sockets[index].isNull())
+        if (index >= sockets.size())
             return;
+        respondOn(sockets[index], status, errorWord);
+    }
+
+    // Answering by socket rather than by position: the index form depends on
+    // "the newest connection is last, and nothing else appended meanwhile",
+    // which holds only while the test is single-threaded. Handing back the
+    // socket a request actually used removes that assumption.
+    QPointer<QSslSocket> respondOn(QPointer<QSslSocket> socket, int status = 200,
+                                   const QByteArray& errorWord = QByteArray())
+    {
+        if (socket.isNull())
+            return socket;
         QByteArray head = "HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Length: 0\r\n";
         if (!errorWord.isEmpty()) {
             head += "X-File-Transfer-Error: " + errorWord + "\r\n";
         }
         head += "\r\n";
-        sockets[index]->write(head);
-        sockets[index]->flush();
+        socket->write(head);
+        socket->flush();
+        return socket;
+    }
+
+    // The connection the most recent request arrived on.
+    QPointer<QSslSocket> latest() const
+    {
+        return sockets.isEmpty() ? QPointer<QSslSocket>() : sockets.last();
     }
 
 protected:
@@ -208,7 +227,7 @@ bool runFilePullTests(QTextStream& err)
         responder.handleRequest(pullJson("ticket204", kId, 0, 0, 4));
         ok &= check(waitUntil([&] { return server.sockets.size() > before204; }),
                     "204 chunk posted", err);
-        server.respond(server.sockets.size() - 1, 204);
+        server.respondOn(server.latest(), 204);
         ok &= check(waitUntil([&] { return !sent.isEmpty() || !failed.isEmpty(); }) &&
                         failed.isEmpty(),
                     "HTTP 204 counts as the chunk being accepted", err);
@@ -236,7 +255,7 @@ bool runFilePullTests(QTextStream& err)
         responder.handleRequest(pullJson("ticketErr", kId, 0, 0, 4));
         ok &= check(waitUntil([&] { return server.sockets.size() > beforeErr; }),
                     "error chunk posted", err);
-        server.respond(server.sockets.size() - 1, 410, "expired");
+        server.respondOn(server.latest(), 410, "expired");
         ok &= check(waitUntil([&] { return !failedWords.isEmpty(); }) && sent.isEmpty(),
                     "a named error fails the chunk", err);
         ok &= check(failedWords.value(0) == QStringLiteral("expired"),
@@ -265,7 +284,7 @@ bool runFilePullTests(QTextStream& err)
         responder.handleRequest(pullJson("ticketBare", kId, 0, 0, 4));
         ok &= check(waitUntil([&] { return server.sockets.size() > beforeBare; }),
                     "bare 4xx posted", err);
-        server.respond(server.sockets.size() - 1, 404);
+        server.respondOn(server.latest(), 404);
         ok &= check(waitUntil([&] { return !failedWords.isEmpty(); }) && sent.isEmpty(),
                     "a bare 4xx without an error header still fails", err);
     }
