@@ -50,7 +50,7 @@ signals:
     // distinct reason so a session does not repeat the same toast.
     void clipboardFrameRejected(int reason);
 
-private: 
+private:
     friend class ClipboardHelperClientTest;
     static constexpr int MAX_QUEUED_HOST_FRAMES = 32;
     static constexpr int MAX_PENDING_STDIN_BYTES = 4 * 1024 * 1024;

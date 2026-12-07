@@ -6716,8 +6716,7 @@ void Session::start()
                     // -2 is the host saying it has no clipboard channel. Saying so
                     // once is better than a paste that silently does nothing.
                     if (reason == -2) {
-                        showStreamingToast(
-                            tr("This host does not support clipboard sync."), 4000);
+                        showStreamingToast(tr("This host does not support clipboard sync."), 4000);
                     }
                 });
         m_ClipboardHelper->start();
