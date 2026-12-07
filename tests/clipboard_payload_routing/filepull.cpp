@@ -204,9 +204,11 @@ bool runFilePullTests(QTextStream& err)
         QObject::connect(&responder, &FilePullResponder::chunkFailed,
                          [&](QString t, QString) { failed.append(t); });
 
+        const int before204 = server.sockets.size();
         responder.handleRequest(pullJson("ticket204", kId, 0, 0, 4));
-        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }), "204 chunk posted", err);
-        server.respond(0, 204);
+        ok &= check(waitUntil([&] { return server.sockets.size() > before204; }),
+                    "204 chunk posted", err);
+        server.respond(server.sockets.size() - 1, 204);
         ok &= check(waitUntil([&] { return !sent.isEmpty() || !failed.isEmpty(); }) &&
                         failed.isEmpty(),
                     "HTTP 204 counts as the chunk being accepted", err);
@@ -230,9 +232,11 @@ bool runFilePullTests(QTextStream& err)
         QObject::connect(&responder, &FilePullResponder::chunkFailed,
                          [&](QString, QString why) { failedWords.append(why); });
 
+        const int beforeErr = server.sockets.size();
         responder.handleRequest(pullJson("ticketErr", kId, 0, 0, 4));
-        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }), "error chunk posted", err);
-        server.respond(0, 410, "expired");
+        ok &= check(waitUntil([&] { return server.sockets.size() > beforeErr; }),
+                    "error chunk posted", err);
+        server.respond(server.sockets.size() - 1, 410, "expired");
         ok &= check(waitUntil([&] { return !failedWords.isEmpty(); }) && sent.isEmpty(),
                     "a named error fails the chunk", err);
         ok &= check(failedWords.value(0) == QStringLiteral("expired"),
@@ -257,9 +261,11 @@ bool runFilePullTests(QTextStream& err)
         QObject::connect(&responder, &FilePullResponder::chunkFailed,
                          [&](QString, QString why) { failedWords.append(why); });
 
+        const int beforeBare = server.sockets.size();
         responder.handleRequest(pullJson("ticketBare", kId, 0, 0, 4));
-        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }), "bare 4xx posted", err);
-        server.respond(0, 404);
+        ok &= check(waitUntil([&] { return server.sockets.size() > beforeBare; }),
+                    "bare 4xx posted", err);
+        server.respond(server.sockets.size() - 1, 404);
         ok &= check(waitUntil([&] { return !failedWords.isEmpty(); }) && sent.isEmpty(),
                     "a bare 4xx without an error header still fails", err);
     }

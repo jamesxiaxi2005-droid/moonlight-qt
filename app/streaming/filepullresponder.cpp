@@ -199,8 +199,7 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
         // (file_transfer_pull.cpp, handle_chunk). Its failure vocabulary is a
         // closed enum carried in X-File-Transfer-Error, so an error header
         // means the chunk did not land and the word itself is the reason.
-        const QByteArray errorHeader =
-            reply->rawHeader(QByteArrayLiteral("X-File-Transfer-Error"));
+        const QByteArray errorHeader = reply->rawHeader(QByteArrayLiteral("X-File-Transfer-Error"));
         if (!errorHeader.isEmpty()) {
             const QString reason = QString::fromUtf8(errorHeader);
             ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
