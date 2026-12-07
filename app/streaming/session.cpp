@@ -6758,6 +6758,11 @@ void Session::start()
     // NB: m_InputHandler must be initialized before starting the connection.
     m_InputHandler = new SdlInputHandler(*m_Preferences, m_StreamConfig.width,
                                          m_StreamConfig.height, enablePhysicalDualSenseHaptics);
+    // Apply the saved speed here as well as when the overlay menu closes. The
+    // menu path was the only caller, so a value chosen before the session
+    // started sat in the preferences unread: the pointer moved at 100% until
+    // someone opened and closed the menu once.
+    m_InputHandler->setMouseSpeedScale(m_Preferences->mouseSpeedScale);
     setupStatsOverlayShortcuts();
     registerHostActionShortcuts();
     registerFileTransferShortcuts();
