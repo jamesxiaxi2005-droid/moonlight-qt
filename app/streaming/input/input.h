@@ -280,7 +280,14 @@ public:
     bool isAbsoluteMouseMode() const { return m_AbsoluteMouseMode; }
 
     // Applied live so the settings slider takes effect without a reconnect.
-    void setMouseSpeedScale(float scale) { m_MouseSpeed.setScale(scale); }
+    void setMouseSpeedScale(float scale)
+    {
+        m_MouseSpeed.setScale(scale);
+        // Logged because the only other symptom is feel: a user reporting "the
+        // pointer is still too fast" needs to know whether the session actually
+        // picked the setting up or the value never reached the input handler.
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Mouse speed scale set to %.2f", m_MouseSpeed.scale);
+    }
     bool isCapturedCursorVisible() const { return m_MouseCursorCapturedVisibilityState; }
     bool isPointerRegionLockEnabled() const { return m_PointerRegionLockActive; }
     void setAbsoluteMouseMode(bool absolute);
