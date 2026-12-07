@@ -41,6 +41,14 @@ void ComputerSeeker::onComputerUpdated(NvComputer *computer)
         return;
     }
     if (matchComputer(computer) && isOnline(computer)) {
+        // Wait for the app list before declaring the search over. The first
+        // state change for a host that is already online arrives before the
+        // poller has fetched its apps, and stopping the poller then leaves the
+        // list empty for good: no second change is emitted, so 'stream' sits at
+        // "Loading app list..." until the app-seek timeout.
+        if (computer->pairState == NvComputer::PS_PAIRED && computer->appList.isEmpty()) {
+            return;
+        }
         m_ComputerManager->stopPollingAsync();
         m_TimeoutTimer->stop();
         emit computerFound(computer);

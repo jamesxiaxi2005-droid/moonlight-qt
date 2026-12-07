@@ -84,6 +84,21 @@ public:
                     m_Computer = event.computer;
                     m_TimeoutTimer->start(APP_SEEK_TIMEOUT);
                     emit q->searchingApp();
+
+                    // Start the session right away when the app list is already
+                    // known. Waiting for ComputerUpdated means waiting for
+                    // computerStateChanged, which only fires when a host's state
+                    // actually changes: a host that is already online and idle
+                    // never sends one, so '--no-gui stream' sat at
+                    // "Loading app list..." until the app-seek timeout expired.
+                    const int cachedIndex = getAppIndex();
+                    if (cachedIndex >= 0) {
+                        session = new Session(m_Computer, m_Computer->appList[cachedIndex],
+                                              m_Preferences);
+                        m_State = StateStartSession;
+                        m_TimeoutTimer->stop();
+                        emit q->sessionCreated(m_Computer->appList[cachedIndex].name, session);
+                    }
                 } else {
                     m_State = StateFailure;
                     QString msg = QObject::tr("Computer %1 has not been paired. "
