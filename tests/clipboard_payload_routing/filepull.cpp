@@ -182,6 +182,33 @@ bool runFilePullTests(QTextStream& err)
     }
 
     {
+        // Sunshine answers a good chunk with 204 No Content: it hands the bytes
+        // to the waiting paste reader and closes this POST with an empty body.
+        // Only 200 counted as success before, so every real chunk warned.
+        QTemporaryDir dir;
+        const QString filePath = dir.filePath("payload.bin");
+        QFile file(filePath);
+        ok &= check(file.open(QIODevice::WriteOnly) && file.write("0123456789") == 10,
+                    "204 fixture file written", err);
+        file.close();
+
+        FilePullResponder responder(host);
+        responder.setOfferedFiles(kId, { filePath });
+        QStringList sent, failed;
+        QObject::connect(&responder, &FilePullResponder::chunkSent,
+                         [&](QString t, qint64) { sent.append(t); });
+        QObject::connect(&responder, &FilePullResponder::chunkFailed,
+                         [&](QString t, QString) { failed.append(t); });
+
+        responder.handleRequest(pullJson("ticket204", kId, 0, 0, 4));
+        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }),
+                    "204 chunk posted", err);
+        server.respond(0, 204);
+        ok &= check(waitUntil([&] { return !sent.isEmpty() || !failed.isEmpty(); }) && failed.isEmpty(),
+                    "HTTP 204 counts as the chunk being accepted", err);
+    }
+
+    {
         QTemporaryDir dir;
         FilePullResponder responder(host);
         // No file registered for this offer: the host must be told, not left waiting.

@@ -195,7 +195,11 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
             return;
         }
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status != 200) {
+        // 204 No Content is the host's success answer here: Sunshine writes the
+        // chunk to the waiting paste reader and then closes this POST with an
+        // empty body (file_transfer_pull.cpp, handle_chunk). Treating anything
+        // but 200 as a failure turned every good chunk into a warning.
+        if (status != 200 && status != 204) {
             const QString reason = QStringLiteral("host answered HTTP %1").arg(status);
             ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
                                finishedTicket.toUtf8().constData(), reason.toUtf8().constData());
