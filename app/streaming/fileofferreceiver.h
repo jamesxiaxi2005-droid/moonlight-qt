@@ -80,6 +80,10 @@ public slots:
 
 signals:
     void transferStarted(QString id, QString name, qint64 size);
+    // Emitted while bytes arrive, throttled in the receiver: a user watching a
+    // slow copy needs to see that it is moving, and a toast per read chunk
+    // would replace itself faster than it can be read.
+    void transferProgress(QString id, QString name, qint64 written, qint64 total);
     void transferFinished(QString id, QString name, QString path);
     void transferFailed(QString id, QString name, QString error);
 
@@ -99,6 +103,9 @@ private:
         QString partPath;
         QFile* file = nullptr;
         qint64 written = 0;
+        // Last moment a progress signal went out, so a fast link does not emit
+        // once per read.
+        qint64 lastProgressMs = 0;
         QString failure;
     };
 

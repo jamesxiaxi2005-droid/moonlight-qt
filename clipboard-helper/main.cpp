@@ -342,6 +342,19 @@ private:
                     [this](QString id, QString name, qint64 size) {
                         sendTransferEvent(ClipboardIpc::TransferState::Started, id, name, size);
                     });
+            connect(m_FileOffers, &FileOfferReceiver::transferProgress, this,
+                    [this](QString id, QString name, qint64 written, qint64 total) {
+                        // The main process turns this into a percentage; it needs
+                        // both numbers, which sendTransferEvent does not carry.
+                        ClipboardIpc::TransferEvent event;
+                        event.state = ClipboardIpc::TransferState::Progress;
+                        event.direction = ClipboardIpc::TransferDirection::Download;
+                        event.id = id;
+                        event.name = name;
+                        event.bytes = written;
+                        event.size = total;
+                        writeProtocolLine(ClipboardIpc::encodeTransferEvent(m_NextSequence++, event));
+                    });
             connect(m_FileOffers, &FileOfferReceiver::transferFinished, this,
                     [this](QString id, QString name, QString path) {
                         sendTransferEvent(ClipboardIpc::TransferState::Finished, id, name, -1,

@@ -4,6 +4,7 @@
 #include "clipboardlogging.h"
 
 #include <QDir>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -517,6 +518,18 @@ void FileOfferReceiver::onReadyRead(QNetworkReply* reply)
         return;
     }
     it->written += chunk.size();
+
+    // A slow copy over a real link spends all its time here, so this is the one
+    // place that can tell a waiting user it is still moving. Throttled: the
+    // toast is a single line and re-showing it per read would cost more than it
+    // tells. The final chunk always goes out so a completed transfer does not
+    // stop at 99%.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool complete = it->offer.size > 0 && it->written >= it->offer.size;
+    if (it->offer.size > 0 && (complete || now - it->lastProgressMs >= 200)) {
+        it->lastProgressMs = now;
+        emit transferProgress(it->offer.id, it->offer.name, it->written, it->offer.size);
+    }
 }
 
 void FileOfferReceiver::onFinished(QNetworkReply* reply)

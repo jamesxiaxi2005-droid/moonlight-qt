@@ -90,6 +90,8 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDateTime>
+#include <QLocale>
 #include <QFileInfo>
 #include <QThreadPool>
 #include <QRunnable>
@@ -4403,8 +4405,57 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
 {
     switch (event.state) {
     case ClipboardIpc::TransferState::Started:
+        // A new file resets the rate samples; otherwise the first line of the
+        // next transfer would report the previous one's speed.
+        m_FileReceiveSampleMs = 0;
+        m_FileReceiveSampleBytes = -1;
+        m_FileReceiveToastTicks = 0;
         showStreamingToast(tr("Receiving %1 from the host…").arg(event.name), 2500);
         break;
+    case ClipboardIpc::TransferState::Progress: {
+        if (event.size <= 0 || event.bytes < 0) {
+            break;
+        }
+        const quint32 now = SDL_GetTicks();
+        if (m_FileReceiveToastTicks != 0 &&
+            !SDL_TICKS_PASSED(now, m_FileReceiveToastTicks + 500)) {
+            break;
+        }
+        m_FileReceiveToastTicks = now;
+
+        // The helper reports bytes only, so the rate comes from comparing this
+        // sample with the previous one. The first progress line has no previous
+        // sample and shows no speed rather than a bogus one.
+        const auto sizeText = [](qint64 bytes) {
+            return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
+        };
+        QString line = tr("Receiving %1… %2%  (%3 / %4)")
+                               .arg(event.name)
+                               .arg(int(event.bytes * 100 / event.size))
+                               .arg(sizeText(event.bytes), sizeText(event.size));
+        // Rate and remaining time come from two samples; the first progress line
+        // has none and shows the byte counts alone rather than an invented speed.
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (m_FileReceiveSampleBytes >= 0 && nowMs > m_FileReceiveSampleMs) {
+            const double seconds = (nowMs - m_FileReceiveSampleMs) / 1000.0;
+            const double rate = (event.bytes - m_FileReceiveSampleBytes) / seconds;
+            if (rate > 0) {
+                line += QLatin1Char(' ') + tr("%1/s").arg(sizeText(qint64(rate)));
+                const qint64 remaining = event.size - event.bytes;
+                if (remaining > 0) {
+                    const int etaSeconds = int(remaining / rate);
+                    line += QLatin1Char(' ') +
+                            (etaSeconds >= 60
+                                 ? tr("%1 min left").arg((etaSeconds + 59) / 60)
+                                 : tr("%1 s left").arg(etaSeconds < 1 ? 1 : etaSeconds));
+                }
+            }
+        }
+        m_FileReceiveSampleMs = nowMs;
+        m_FileReceiveSampleBytes = event.bytes;
+        showStreamingToast(line, 1200);
+        break;
+    }
     case ClipboardIpc::TransferState::Finished:
         showStreamingToast(
             tr("Saved %1 to %2")

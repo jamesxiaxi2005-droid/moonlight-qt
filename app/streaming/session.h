@@ -553,6 +553,12 @@ private:
     bool m_FileUploadActive = false;
     QString m_FileUploadId;
     quint32 m_FileUploadToastTicks = 0;
+    // Throttle for the download progress toast, same reason as the upload one.
+    quint32 m_FileReceiveToastTicks = 0;
+    // Last sample taken for the receive rate and its time, so the toast can show
+    // a speed and a remaining time without the helper reporting either.
+    qint64 m_FileReceiveSampleMs = 0;
+    qint64 m_FileReceiveSampleBytes = -1;
     IVideoDecoder* m_VideoDecoder;
     SDL_mutex* m_DecoderLock;
     bool m_AudioDisabled;
