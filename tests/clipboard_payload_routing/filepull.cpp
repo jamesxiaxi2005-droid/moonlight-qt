@@ -201,10 +201,10 @@ bool runFilePullTests(QTextStream& err)
                          [&](QString t, QString) { failed.append(t); });
 
         responder.handleRequest(pullJson("ticket204", kId, 0, 0, 4));
-        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }),
-                    "204 chunk posted", err);
+        ok &= check(waitUntil([&] { return !server.sockets.isEmpty(); }), "204 chunk posted", err);
         server.respond(0, 204);
-        ok &= check(waitUntil([&] { return !sent.isEmpty() || !failed.isEmpty(); }) && failed.isEmpty(),
+        ok &= check(waitUntil([&] { return !sent.isEmpty() || !failed.isEmpty(); }) &&
+                        failed.isEmpty(),
                     "HTTP 204 counts as the chunk being accepted", err);
     }
 
