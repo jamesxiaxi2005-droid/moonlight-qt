@@ -290,6 +290,20 @@ bool runFilePullTests(QTextStream& err)
     }
 
     {
+        // A connection that dies without answering must say so instead of
+        // surfacing Qt's "Unknown error", which tells a user nothing.
+        FilePullResponder responder(host);
+        responder.setOfferedFiles(kId, { QStringLiteral("/nonexistent/payload.bin") });
+        QStringList failedWords;
+        QObject::connect(&responder, &FilePullResponder::chunkFailed,
+                         [&](QString, QString why) { failedWords.append(why); });
+        responder.handleRequest(pullJson("ticketMissing", kId, 0, 0, 4));
+        ok &= check(waitUntil([&] { return !failedWords.isEmpty(); }) &&
+                        failedWords.value(0) == QStringLiteral("unreadable"),
+                    "a vanished file is reported by name", err);
+    }
+
+    {
         QTemporaryDir dir;
         FilePullResponder responder(host);
         // No file registered for this offer: the host must be told, not left waiting.

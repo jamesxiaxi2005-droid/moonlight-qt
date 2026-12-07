@@ -194,10 +194,17 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
         // failed at the transport level.
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 0) {
+            // No status line at all: the connection broke, TLS failed, or
+            // something that is not HTTP answered. Qt's own text for these is
+            // often just "Unknown error", which tells a user nothing, so say
+            // what was actually missing and keep Qt's words as the detail.
+            const QString detail = reply->errorString();
+            const QString reason = detail.isEmpty()
+                                       ? QStringLiteral("no HTTP status received")
+                                       : QStringLiteral("no HTTP status received (%1)").arg(detail);
             ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
-                               finishedTicket.toUtf8().constData(),
-                               reply->errorString().toUtf8().constData());
-            emit chunkFailed(finishedTicket, reply->errorString());
+                               finishedTicket.toUtf8().constData(), reason.toUtf8().constData());
+            emit chunkFailed(finishedTicket, reason);
             return;
         }
         // The host answers a good chunk with 204 No Content: it hands the bytes
