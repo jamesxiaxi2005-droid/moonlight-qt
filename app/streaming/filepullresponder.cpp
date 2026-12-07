@@ -213,7 +213,12 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
         // it as success would hide a real one.
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status < 200 || status > 299) {
-            const QString reason = QStringLiteral("host answered HTTP %1").arg(status);
+            // 4xx/5xx is the host saying no; 1xx/3xx means the request itself went
+            // somewhere else. Both fail the chunk, but the two are different
+            // problems, so the message says which one this was.
+            const QString reason =
+                status >= 400 ? QStringLiteral("host answered HTTP %1").arg(status)
+                              : QStringLiteral("request went astray, HTTP %1").arg(status);
             ClipboardLog::warn("FilePullResponder: chunk %s failed: %s",
                                finishedTicket.toUtf8().constData(), reason.toUtf8().constData());
             emit chunkFailed(finishedTicket, reason);
