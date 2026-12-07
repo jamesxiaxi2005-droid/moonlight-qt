@@ -432,9 +432,14 @@ void ClipboardHelperClient::processProtocolLine(const QByteArray& line)
         // failure looked identical to success.
         const int rc = LiSendClipboardData(message.frame.constData(), message.frame.size());
         if (rc == 0) {
+            m_LastRejectedReason = 0;
             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Clipboard frame sent to the host (%d bytes)",
                         static_cast<int>(message.frame.size()));
         } else {
+            if (rc != m_LastRejectedReason) {
+                m_LastRejectedReason = rc;
+                emit clipboardFrameRejected(rc);
+            }
             SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                         "Clipboard frame NOT sent (%d bytes): LiSendClipboardData -> %d%s",
                         static_cast<int>(message.frame.size()), rc,
