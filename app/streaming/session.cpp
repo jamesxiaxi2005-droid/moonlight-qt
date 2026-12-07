@@ -4417,8 +4417,7 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
             break;
         }
         const quint32 now = SDL_GetTicks();
-        if (m_FileReceiveToastTicks != 0 &&
-            !SDL_TICKS_PASSED(now, m_FileReceiveToastTicks + 500)) {
+        if (m_FileReceiveToastTicks != 0 && !SDL_TICKS_PASSED(now, m_FileReceiveToastTicks + 500)) {
             break;
         }
         m_FileReceiveToastTicks = now;
@@ -4430,9 +4429,9 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
             return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
         };
         QString line = tr("Receiving %1… %2%  (%3 / %4)")
-                               .arg(event.name)
-                               .arg(int(event.bytes * 100 / event.size))
-                               .arg(sizeText(event.bytes), sizeText(event.size));
+                           .arg(event.name)
+                           .arg(int(event.bytes * 100 / event.size))
+                           .arg(sizeText(event.bytes), sizeText(event.size));
         // Rate and remaining time come from two samples; the first progress line
         // has none and shows the byte counts alone rather than an invented speed.
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
@@ -4444,10 +4443,10 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
                 const qint64 remaining = event.size - event.bytes;
                 if (remaining > 0) {
                     const int etaSeconds = int(remaining / rate);
-                    line += QLatin1Char(' ') +
-                            (etaSeconds >= 60
-                                 ? tr("%1 min left").arg((etaSeconds + 59) / 60)
-                                 : tr("%1 s left").arg(etaSeconds < 1 ? 1 : etaSeconds));
+                    line +=
+                        QLatin1Char(' ') +
+                        (etaSeconds >= 60 ? tr("%1 min left").arg((etaSeconds + 59) / 60)
+                                          : tr("%1 s left").arg(etaSeconds < 1 ? 1 : etaSeconds));
                 }
             }
         }

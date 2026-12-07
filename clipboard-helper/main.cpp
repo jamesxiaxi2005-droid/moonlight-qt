@@ -353,7 +353,8 @@ private:
                         event.name = name;
                         event.bytes = written;
                         event.size = total;
-                        writeProtocolLine(ClipboardIpc::encodeTransferEvent(m_NextSequence++, event));
+                        writeProtocolLine(
+                            ClipboardIpc::encodeTransferEvent(m_NextSequence++, event));
                     });
             connect(m_FileOffers, &FileOfferReceiver::transferFinished, this,
                     [this](QString id, QString name, QString path) {
