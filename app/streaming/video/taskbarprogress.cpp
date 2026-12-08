@@ -58,8 +58,8 @@ void begin(SDL_Window* window)
 #ifdef Q_OS_WIN32
     ITaskbarList3* list = taskbarList();
     HWND hwnd = windowHandle(window);
-    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "TaskbarProgress: begin list=%p hwnd=%p",
-                (void*) list, (void*) hwnd);
+    SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "TaskbarProgress: begin list=%p hwnd=%p", (void*)list,
+                (void*)hwnd);
     if (list != nullptr && hwnd != nullptr) {
         const HRESULT hr = list->SetProgressState(hwnd, TBPF_NORMAL);
         if (FAILED(hr)) {
@@ -82,8 +82,8 @@ void update(SDL_Window* window, qint64 done, qint64 total)
     // interface that failed to create and a window handle that is not the one
     // the taskbar button belongs to look identical from the outside.
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                "TaskbarProgress: update list=%p hwnd=%p done=%lld total=%lld", (void*) list,
-                (void*) hwnd, (long long) done, (long long) total);
+                "TaskbarProgress: update list=%p hwnd=%p done=%lld total=%lld", (void*)list,
+                (void*)hwnd, (long long)done, (long long)total);
     if (list == nullptr || hwnd == nullptr || total <= 0) {
         return;
     }
@@ -99,7 +99,8 @@ void update(SDL_Window* window, qint64 done, qint64 total)
     static int loggedFailures = 0;
     if (FAILED(hr) && loggedFailures < 5) {
         ++loggedFailures;
-        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "TaskbarProgress: SetProgressValue failed 0x%08lX",
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                    "TaskbarProgress: SetProgressValue failed 0x%08lX",
                     static_cast<unsigned long>(hr));
     }
 #else
