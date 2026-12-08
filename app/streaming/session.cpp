@@ -17,6 +17,7 @@
 #include "streaming/input/gamepadglyphs.h"
 #endif
 #include "streaming/video/overlaystatscontroller.h"
+#include "video/taskbarprogress.h"
 #include "settings/overlaymenusettings.h"
 #include "backend/richpresencemanager.h"
 #include "backend/nvhttp.h"
@@ -4410,6 +4411,7 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
         m_FileReceiveSampleMs = 0;
         m_FileReceiveSampleBytes = -1;
         m_FileReceiveToastTicks = 0;
+        TaskbarProgress::begin(m_Window);
         showStreamingToast(tr("Receiving %1 from the host…").arg(event.name), 2500);
         break;
     case ClipboardIpc::TransferState::Progress: {
@@ -4428,10 +4430,11 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
         const auto sizeText = [](qint64 bytes) {
             return QLocale().formattedDataSize(bytes, 1, QLocale::DataSizeTraditionalFormat);
         };
-        QString line = tr("Receiving %1… %2%  (%3 / %4)")
+        // Kept to one short line: the taskbar bar already shows the proportion,
+        // so the text only has to answer "how fast" and "how long left".
+        QString line = tr("Receiving %1  %2%")
                            .arg(event.name)
-                           .arg(int(event.bytes * 100 / event.size))
-                           .arg(sizeText(event.bytes), sizeText(event.size));
+                           .arg(int(event.bytes * 100 / event.size));
         // Rate and remaining time come from two samples; the first progress line
         // has none and shows the byte counts alone rather than an invented speed.
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
@@ -4452,16 +4455,22 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
         }
         m_FileReceiveSampleMs = nowMs;
         m_FileReceiveSampleBytes = event.bytes;
+        // The bar updates on every progress line, not on the toast's slower
+        // throttle: it costs one call and is what makes the copy visible while
+        // the window is behind something else.
+        TaskbarProgress::update(m_Window, event.bytes, event.size);
         showStreamingToast(line, 1200);
         break;
     }
     case ClipboardIpc::TransferState::Finished:
+        TaskbarProgress::end(m_Window);
         showStreamingToast(
             tr("Saved %1 to %2")
                 .arg(event.name, QDir::toNativeSeparators(QFileInfo(event.path).absolutePath())),
             5000);
         break;
     case ClipboardIpc::TransferState::Failed:
+        TaskbarProgress::end(m_Window);
         showStreamingToast(tr("Couldn't receive %1: %2").arg(event.name, event.error), 5000);
         break;
     }

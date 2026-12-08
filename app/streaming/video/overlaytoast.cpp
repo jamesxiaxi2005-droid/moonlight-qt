@@ -22,7 +22,7 @@ const int kAccentBar = 4;                  // Theme.accentBar
 
 OverlayToast::OverlayToast(QWindow* parent, OverlayWindowMode windowMode)
     : OverlayRasterWindow(parent, windowMode), m_FadeAnimation(nullptr), m_ToastHeight(40),
-      m_HorizPadding(16), m_VertPadding(10), m_WindowMode(windowMode)
+      m_HorizPadding(10), m_VertPadding(6), m_WindowMode(windowMode)
 {
     Q_ASSERT(m_WindowMode != OverlayWindowMode::WaylandSubsurface || parent != nullptr);
     setFlags(OverlayWindowPolicy::flags(m_WindowMode, true));
@@ -39,7 +39,7 @@ OverlayToast::OverlayToast(QWindow* parent, OverlayWindowMode windowMode)
     // Use a fixed logical pixel size. Point sizes are resolved through the
     // platform's font DPI, which is not the same thing as Qt's UI scale on
     // Linux and can make this standalone window unexpectedly large.
-    m_Font.setPixelSize(15); // approximately equivalent to 11pt at 96 DPI
+    m_Font.setPixelSize(13); // deliberately smaller than the stats overlay: this is a one-line note, not a panel
     m_Font.setWeight(QFont::DemiBold);
     m_Font.setStyleHint(QFont::SansSerif);
 
@@ -112,12 +112,12 @@ void OverlayToast::showToast(int parentX, int parentY, int parentW, int parentH,
     QFontMetrics fm(m_Font);
     int textWidth = fm.horizontalAdvance(m_Message) + m_HorizPadding * 2 + kAccentBar;
     int toastWidth = qMin(textWidth, 560);
-    if (toastWidth < 160) toastWidth = 160;
+    if (toastWidth < 120) toastWidth = 120;
 
     QRect textRect = fm.boundingRect(QRect(0, 0, toastWidth - m_HorizPadding * 2 - kAccentBar, 200),
                                      Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
                                      m_Message);
-    m_ToastHeight = qMin(qMax(textRect.height() + m_VertPadding * 2, 36), 140);
+    m_ToastHeight = qMin(qMax(textRect.height() + m_VertPadding * 2, 28), 100);
 
     int qpX = parentX;
     int qpY = parentY;

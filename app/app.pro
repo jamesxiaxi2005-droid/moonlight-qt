@@ -325,6 +325,7 @@ SOURCES += \
     streaming/video/overlaybuttonposition.cpp \
     streaming/video/overlaymenubutton.cpp \
     streaming/video/overlaytoast.cpp \
+    streaming/video/taskbarprogress.cpp \
     streaming/video/overlaystatspreset.cpp \
     streaming/video/overlaystatslayout.cpp \
     streaming/video/overlaystatswindow.cpp \
@@ -437,6 +438,7 @@ HEADERS += \
     streaming/video/overlaymenubutton.h \
     streaming/video/overlaytoasteventstate.h \
     streaming/video/overlaytoast.h \
+    streaming/video/taskbarprogress.h \
     streaming/video/overlaystatspreset.h \
     streaming/video/overlaystatslayout.h \
     streaming/video/overlaystatsfonts.h \
