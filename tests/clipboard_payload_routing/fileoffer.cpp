@@ -378,6 +378,15 @@ bool runFileOfferTests(QTextStream& err)
         QObject::connect(&receiver, &FileOfferReceiver::transferFailed,
                          [&](QString, QString, QString error) { failed.append(error); });
 
+        // The toast needs a byte count it can turn into a percentage; without
+        // this signal the one place that knows how far a copy has come says
+        // nothing until it is over.
+        QList<QPair<qint64, qint64>> progress;
+        QObject::connect(&receiver, &FileOfferReceiver::transferProgress,
+                         [&](QString, QString, qint64 written, qint64 total) {
+                             progress.append({ written, total });
+                         });
+
         const QByteArray firstPath = "/api/v1/file-transfer/" + kId2.toLatin1() + "/0";
         const QByteArray secondPath = "/api/v1/file-transfer/" + kId2.toLatin1() + "/1";
         receiver.handleOffer(multiOfferJson(kId2, { "a.txt", "sub/b.txt" }, { 3, 4 }));
@@ -406,6 +415,31 @@ bool runFileOfferTests(QTextStream& err)
         ok &= check(!nested.isEmpty() && QFileInfo(nested).fileName() == "b.txt" &&
                         QDir(QFileInfo(nested).absolutePath()).dirName() == "sub",
                     "v2 nested entry keeps the folder layout", err);
+        // Every progress line must carry a total the UI can divide by, and the
+        // last one must be the full size rather than stopping short.
+        ok &= check(!progress.isEmpty(), "progress reported while copying", err);
+        bool sane = true;
+        for (const auto& sample : progress) {
+            if (sample.second <= 0 || sample.first < 0 || sample.first > sample.second) {
+                sane = false;
+            }
+        }
+        ok &= check(sane, "progress samples carry a usable total", err);
+        // Two files copy concurrently, so totals appear per file (3 and 4), not
+        // as one running sum. Each file's own last line has to reach its size.
+        bool everyFileCompleted = true;
+        for (qint64 size : { qint64(3), qint64(4) }) {
+            bool reached = false;
+            for (const auto& sample : progress) {
+                if (sample.second == size && sample.first == size) {
+                    reached = true;
+                }
+            }
+            if (!reached) {
+                everyFileCompleted = false;
+            }
+        }
+        ok &= check(everyFileCompleted, "each file's progress reaches its own total", err);
     }
 
     {
