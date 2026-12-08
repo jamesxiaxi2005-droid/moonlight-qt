@@ -4432,9 +4432,8 @@ void Session::showFileTransferToast(const ClipboardIpc::TransferEvent& event)
         };
         // Kept to one short line: the taskbar bar already shows the proportion,
         // so the text only has to answer "how fast" and "how long left".
-        QString line = tr("Receiving %1  %2%")
-                           .arg(event.name)
-                           .arg(int(event.bytes * 100 / event.size));
+        QString line =
+            tr("Receiving %1  %2%").arg(event.name).arg(int(event.bytes * 100 / event.size));
         // Rate and remaining time come from two samples; the first progress line
         // has none and shows the byte counts alone rather than an invented speed.
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
