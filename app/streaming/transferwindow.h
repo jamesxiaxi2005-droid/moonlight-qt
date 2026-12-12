@@ -2,6 +2,8 @@
 
 #include "transferqueue.h"
 
+#include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 class QLabel;

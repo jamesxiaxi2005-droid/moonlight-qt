@@ -256,10 +256,9 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
         emit chunkSent(finishedTicket, sentBytes);
     });
 
-    ClipboardLog::info("FilePullResponder: sending %lld bytes of %s (offset %lld)",
-                       static_cast<long long>(chunk.size()),
-                       QFileInfo(path).fileName().toUtf8().constData(),
-                       static_cast<long long>(offset));
+    ClipboardLog::info(
+        "FilePullResponder: sending %lld bytes of %s (offset %lld)", static_cast<long long>(length),
+        QFileInfo(path).fileName().toUtf8().constData(), static_cast<long long>(offset));
 }
 
 void FilePullResponder::replyError(QString ticket, const QString& error)
