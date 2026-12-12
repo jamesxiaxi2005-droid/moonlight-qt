@@ -4528,11 +4528,11 @@ public:
     void run() override
     {
         auto client = std::make_shared<FileMappingProtocolAdapter>(m_Computer);
-        FileMapping::Capability capability = client->fetchCapability(3000);
+        const FileMapping::Capability capability = client->fetchCapability(3000);
         if (!capability.enabled) {
             m_Callback(false, QStringList(),
-                       capability.error.isEmpty() ? QObject::tr("Host file sharing is off")
-                                                  : capability.error);
+                       capability.error.ok() ? QObject::tr("Host is not sharing any folder")
+                                             : capability.error.message);
             return;
         }
         const FileMapping::Error connectError = client->connectSession(capability, 5000);
