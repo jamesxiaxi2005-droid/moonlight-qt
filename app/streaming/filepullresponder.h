@@ -9,6 +9,7 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
+class TransferThrottle;
 
 // Answers the host's chunk requests while it pastes a file this client offered.
 //
@@ -40,6 +41,11 @@ public:
     // the files listed in that offer, in the order the offer listed them.
     void setOfferedFiles(const QString& offerId, const QStringList& localPaths);
 
+    // Shared with the transfer window: pausing sets this throttle to paused,
+    // which starves readData() so the live chunk request keeps its connection
+    // but stops handing over bytes.
+    void setThrottle(TransferThrottle* throttle) { m_Throttle = throttle; }
+
     static bool parseRequest(const QByteArray& payload, QString& outTicket, QString& outOfferId,
                              int& outIndex, qint64& outOffset, qint64& outLength,
                              QString& outError);
@@ -61,4 +67,5 @@ private:
     QNetworkAccessManager* m_Nam = nullptr;
     QHash<QString, QStringList> m_Offers;
     QHash<QNetworkReply*, QString> m_InFlight;
+    TransferThrottle* m_Throttle = nullptr;
 };

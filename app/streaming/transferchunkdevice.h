@@ -22,8 +22,10 @@ class TransferChunkDevice : public QIODevice
     Q_OBJECT
 
 public:
-    // file must outlive the device. ownership of file stays with the caller.
+    // Takes ownership of file: the request outlives this call, so a stack
+    // QFile would be gone before Qt reads the first byte.
     TransferChunkDevice(QFile* file, qint64 offset, qint64 length, QObject* parent = nullptr);
+    ~TransferChunkDevice() override;
 
     void setThrottle(TransferThrottle* throttle) { m_Throttle = throttle; }
 
@@ -44,7 +46,7 @@ protected:
     qint64 writeData(const char* data, qint64 maxSize) override;
 
 private:
-    QFile* m_File;
+    QFile* m_File; // owned
     qint64 m_Offset;
     qint64 m_Length;
     qint64 m_Sent = 0;

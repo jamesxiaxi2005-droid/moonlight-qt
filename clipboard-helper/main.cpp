@@ -5,6 +5,8 @@
 #include "streaming/fileoffersender.h"
 #include "streaming/filepullresponder.h"
 #include "streaming/clipboardfilesreceiver.h"
+#include "streaming/transferchunkdevice.h"
+#include "streaming/transferthrottle.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -225,10 +227,18 @@ public slots:
             // remainder with a Range header. The receiver reports a pause it
             // could not apply rather than letting the row claim it worked.
             const bool paused = message.transfer.state == ClipboardIpc::TransferState::Started;
-            if (!m_FileOffers->setPaused(message.transfer.id, paused)) {
-                writeProtocolLine(ClipboardIpc::encodeError(
-                    message.sequence, QStringLiteral("pause-rejected"),
-                    QStringLiteral("no transfer with that id can change state")));
+            // Download rows pause their own reply; upload rows have no single
+            // reply to hold, so they pause the throttle every chunk answer
+            // reads through. One id that matches neither is a real rejection.
+            const bool isDownload = m_FileOffers->setPaused(message.transfer.id, paused);
+            if (!isDownload) {
+                if (m_UploadThrottle == nullptr) {
+                    writeProtocolLine(ClipboardIpc::encodeError(
+                        message.sequence, QStringLiteral("pause-rejected"),
+                        QStringLiteral("upload throttle is not running")));
+                } else {
+                    m_UploadThrottle->setPaused(paused);
+                }
             }
             return;
         }
@@ -310,6 +320,12 @@ private:
             // chunk at a time over the control stream and waits for the bytes
             // on the paired HTTPS connection.
             m_PullResponder = new FilePullResponder(context, this);
+            // The transfer window's Pause button drives this throttle: zero it
+            // and every in-flight chunk answer stops handing over bytes while
+            // keeping its request open, which is what the host sees as a slow
+            // client rather than a failed one.
+            m_UploadThrottle = new TransferThrottle(0, this);
+            m_PullResponder->setThrottle(m_UploadThrottle);
             connect(engine, &ClipboardSync::filePullRequested, m_PullResponder,
                     &FilePullResponder::handleRequest, Qt::QueuedConnection);
             // Copies become a metadata-only offer; the host pulls the bytes
@@ -477,6 +493,7 @@ private:
     ClipboardSync* m_ClipboardEngine = nullptr;
     FileOfferReceiver* m_FileOffers = nullptr;
     FilePullResponder* m_PullResponder = nullptr;
+    TransferThrottle* m_UploadThrottle = nullptr;
     FileOfferSender* m_OfferSender = nullptr;
     ClipboardFilesReceiver* m_FilesReceiver = nullptr;
     quint64 m_FilesRevision = 0;

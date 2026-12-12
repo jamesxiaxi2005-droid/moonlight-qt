@@ -1,5 +1,7 @@
 #include "filepullresponder.h"
 
+#include "transferchunkdevice.h"
+
 #include "backend/pairedcertificate.h"
 #include "clipboardlogging.h"
 
@@ -147,22 +149,30 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
     }
 
     const QString path = paths.at(index);
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
+    // Heap-allocated because the request outlives this function; the device
+    // takes ownership and releases it when the reply finishes.
+    auto* file = new QFile(path);
+    if (!file->open(QIODevice::ReadOnly)) {
+        const QString reason = file->errorString();
+        delete file;
+        ClipboardLog::warn("FilePullResponder: cannot read '%s' (%s)", path.toUtf8().constData(),
+                           reason.toUtf8().constData());
         replyError(ticket, QStringLiteral("unreadable"));
         return;
     }
-    if (!file.seek(offset)) {
+    if (!file->seek(offset)) {
+        delete file;
         replyError(ticket, QStringLiteral("bad offset"));
         return;
     }
-    const QByteArray chunk = file.read(length);
-    if (chunk.isEmpty() && length > 0) {
-        // Either past the end of the file or a read failure; Sunshine expects
-        // an explicit error word rather than an empty body for the former.
-        replyError(ticket, file.atEnd() ? QStringLiteral("gone") : QStringLiteral("unreadable"));
+    // Look before handing over: an empty range means the host asked past the
+    // end, which Sunshine expects named rather than answered with zero bytes.
+    if (length > 0 && file->atEnd()) {
+        delete file;
+        replyError(ticket, QStringLiteral("gone"));
         return;
     }
+    file->seek(offset);
 
     QUrl url;
     if (!buildChunkUrl(ticket, url)) {
@@ -181,8 +191,16 @@ void FilePullResponder::handleRequest(const QByteArray& payload)
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/octet-stream"));
 
-    const qint64 sentBytes = chunk.size();
-    QNetworkReply* reply = nam()->post(request, chunk);
+    const qint64 sentBytes = length;
+    // Hand Qt a device rather than a finished buffer. With a buffer Qt drains
+    // the socket at its own pace and a pause has nothing to hold back; with a
+    // device the pacing lives in TransferChunkDevice::readData(), where
+    // returning 0 means "nothing yet" instead of "end of stream". That is what
+    // makes pausing an upload real rather than a caption change.
+    auto* source = new TransferChunkDevice(file, offset, length, this);
+    source->setThrottle(m_Throttle);
+    QNetworkReply* reply = nam()->post(request, source);
+    connect(reply, &QNetworkReply::finished, source, &QObject::deleteLater);
     m_InFlight.insert(reply, ticket);
     connect(reply, &QNetworkReply::finished, this, [this, reply, sentBytes]() {
         const QString finishedTicket = m_InFlight.take(reply);

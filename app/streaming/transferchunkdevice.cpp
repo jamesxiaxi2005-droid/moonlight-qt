@@ -11,6 +11,11 @@ TransferChunkDevice::TransferChunkDevice(QFile* file, qint64 offset, qint64 leng
     open(QIODevice::ReadOnly | QIODevice::Unbuffered);
 }
 
+TransferChunkDevice::~TransferChunkDevice()
+{
+    delete m_File;
+}
+
 qint64 TransferChunkDevice::bytesAvailable() const
 {
     if (m_Sent >= m_Length) {

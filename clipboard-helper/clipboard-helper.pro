@@ -16,7 +16,9 @@ SOURCES += \
     ../app/streaming/fileofferreceiver.cpp \
     ../app/streaming/filepullresponder.cpp \
     ../app/streaming/fileoffersender.cpp \
-    ../app/streaming/clipboardfilesreceiver.cpp
+    ../app/streaming/clipboardfilesreceiver.cpp \
+    ../app/streaming/transferthrottle.cpp \
+    ../app/streaming/transferchunkdevice.cpp
 
 macx:SOURCES += macos.mm
 
@@ -28,7 +30,9 @@ HEADERS += \
     ../app/streaming/fileofferreceiver.h \
     ../app/streaming/filepullresponder.h \
     ../app/streaming/fileoffersender.h \
-    ../app/streaming/clipboardfilesreceiver.h
+    ../app/streaming/clipboardfilesreceiver.h \
+    ../app/streaming/transferthrottle.h \
+    ../app/streaming/transferchunkdevice.h
 
 unix:!macx {
     isEmpty(PREFIX) {
