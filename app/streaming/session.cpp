@@ -99,6 +99,8 @@
 #include <QLocale>
 #include <QFileInfo>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QStandardPaths>
 #include <QThreadPool>
 #include <QRunnable>
 #include <QReadLocker>
