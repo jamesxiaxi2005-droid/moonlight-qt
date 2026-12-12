@@ -8,7 +8,6 @@
 #include "filemappingux.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
-#include "streaming/fileofferreceiver.h"
 #include "streaming/transferqueue.h"
 #include "streaming/transferwindow.h"
 #ifdef HAS_QT_SDL_WAYLAND_BRIDGE
@@ -4765,6 +4764,35 @@ void Session::restoreCaptureAfterTransferWindow()
     }
 }
 
+namespace {
+
+// Where a fetched host file lands. The clipboard helper uses the same folder for
+// its transfers, so a user who fetches from either route looks in one place.
+QString transferDownloadDirectory()
+{
+    const QString downloads = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+    const QString base = downloads.isEmpty() ? QDir::homePath() : downloads;
+    return QDir(base).filePath(QStringLiteral("Sunshine Transfers"));
+}
+
+// A file name that is safe on Windows: no separators, no reserved characters,
+// no trailing dots or spaces, and short enough for the longest common limit.
+QString transferSafeFileName(const QString& name)
+{
+    static const QRegularExpression unsafe(QStringLiteral("[\\\\/:*?\"<>|]"));
+    QString safe = name;
+    safe.remove(unsafe);
+    while (safe.endsWith(QLatin1Char('.')) || safe.endsWith(QLatin1Char(' '))) {
+        safe.chop(1);
+    }
+    if (safe.isEmpty()) {
+        safe = QStringLiteral("download");
+    }
+    return safe.left(180);
+}
+
+} // namespace
+
 void Session::updateTransferQueueFromEvent(const ClipboardIpc::TransferEvent& event)
 {
     // The queue is only driven by events the transport actually produced, so a
@@ -4851,14 +4879,13 @@ void Session::showFileTransferWindow()
                 if (m_Computer == nullptr || m_TransferQueue == nullptr) {
                     return;
                 }
-                const QString directory = FileOfferReceiver::defaultDownloadDirectory();
+                const QString directory = transferDownloadDirectory();
                 QDir().mkpath(directory);
                 for (const TransferWindow::RemoteEntry& entry : entries) {
-                    const QString target =
-                        QDir(directory).filePath(FileOfferReceiver::sanitizeFileName(
-                            QFileInfo(entry.remotePath).fileName().isEmpty()
-                                ? entry.name
-                                : QFileInfo(entry.remotePath).fileName()));
+                    const QString baseName = QFileInfo(entry.remotePath).fileName().isEmpty()
+                                                 ? entry.name
+                                                 : QFileInfo(entry.remotePath).fileName();
+                    const QString target = QDir(directory).filePath(transferSafeFileName(baseName));
                     const QString id = m_TransferQueue->add(
                         entry.name, TransferItem::Direction::Download, entry.size);
                     auto* task = new TransferDownloadTask(
