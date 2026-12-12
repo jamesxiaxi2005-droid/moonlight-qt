@@ -80,6 +80,23 @@ class StreamingEventPumpTests(unittest.TestCase):
         self.assertIn("isVisible()", body)
 
 
+class CaptureOrderingTests(unittest.TestCase):
+    """Opening the window from a menu row must survive the menu closing after it.
+
+    File Transfer is itself an overlay menu row, so the menu's own close handler
+    runs around the same time as this window appears. If that handler takes the
+    pointer back unconditionally the window stays visible and unclickable.
+    """
+
+    def test_menu_close_defers_to_a_visible_transfer_window(self):
+        session = read("app/streaming/session.cpp")
+        start = session.index("void Session::finishOverlayMenuInput()")
+        end = session.index("\n}\n", start)
+        body = session[start:end]
+        self.assertIn("m_TransferWindow", body)
+        self.assertIn("isVisible()", body)
+
+
 class RemoteListingTests(unittest.TestCase):
     """The remote pane has to ask the host, not render a constant.
 

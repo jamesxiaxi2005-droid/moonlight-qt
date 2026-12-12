@@ -4158,7 +4158,12 @@ void Session::finishOverlayMenuInput()
         m_InputHandler->setMouseSpeedScale(m_Preferences->mouseSpeedScale);
     }
     if (m_WasCapturedBeforeMenu && !m_DeferCaptureRestore) {
-        if (isStreamingWindowVisible()) {
+        // The menu can close after the transfer window opened (File Transfer is
+        // itself a menu row). Taking the pointer back here would leave the new
+        // window visible and unclickable, so the transfer window wins while it
+        // is up and hands the pointer back from its own close handler.
+        const bool transferWindowUp = m_TransferWindow != nullptr && m_TransferWindow->isVisible();
+        if (isStreamingWindowVisible() && !transferWindowUp) {
             m_InputHandler->setCaptureActive(true);
         }
         m_WasCapturedBeforeMenu = false;
