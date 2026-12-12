@@ -208,6 +208,14 @@ void ClipboardHelperClient::cancelTransfers()
     }
 }
 
+bool ClipboardHelperClient::setTransferPaused(const QString& id, bool paused)
+{
+    if (!m_HelperReady || !isRunning() || id.isEmpty()) {
+        return false;
+    }
+    return writeLine(ClipboardIpc::encodePauseTransfer(nextSequence(), id, paused));
+}
+
 bool ClipboardHelperClient::isRunning() const
 {
     return m_Process != nullptr && m_Process->state() != QProcess::NotRunning;

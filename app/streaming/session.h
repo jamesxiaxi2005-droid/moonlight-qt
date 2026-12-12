@@ -30,6 +30,7 @@
 #include "sunshineabrruntime.h"
 #include "clipboardipc.h"
 #include "transferqueue.h"
+#include "transferthrottle.h"
 #ifndef STEAM_LINK
 #include "micstream.h"
 #endif
@@ -689,6 +690,7 @@ private:
     TransferQueue* m_TransferQueue = nullptr;
     qint64 m_TransferRateLimit = 0;
     bool m_WasCapturedBeforeTransferWindow = false;
+    std::unique_ptr<TransferThrottle> m_TransferUploadThrottle;
     OverlayMenuButton* m_MenuButton = nullptr; // Qt-based floating menu button
     bool m_MenuDetached = false;
     std::optional<bool> m_PendingMenuDetached;

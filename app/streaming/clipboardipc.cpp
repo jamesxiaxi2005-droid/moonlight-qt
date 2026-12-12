@@ -33,6 +33,8 @@ QString typeToString(MessageType type)
         return QStringLiteral("uploadFiles");
     case MessageType::CancelTransfers:
         return QStringLiteral("cancelTransfers");
+    case MessageType::PauseTransfer:
+        return QStringLiteral("pauseTransfer");
     case MessageType::Unknown:
         break;
     }
@@ -73,6 +75,9 @@ MessageType stringToType(const QString& type)
     }
     if (type == QStringLiteral("cancelTransfers")) {
         return MessageType::CancelTransfers;
+    }
+    if (type == QLatin1String("pauseTransfer")) {
+        return MessageType::PauseTransfer;
     }
     return MessageType::Unknown;
 }
@@ -215,6 +220,14 @@ QByteArray encodeUploadFiles(quint32 sequence, const UploadFiles& upload)
 QByteArray encodeCancelTransfers(quint32 sequence)
 {
     return encodeObject(baseMessage(MessageType::CancelTransfers, sequence));
+}
+
+QByteArray encodePauseTransfer(quint32 sequence, const QString& id, bool paused)
+{
+    QJsonObject obj = baseMessage(MessageType::PauseTransfer, sequence);
+    obj.insert(QStringLiteral("id"), id);
+    obj.insert(QStringLiteral("paused"), paused);
+    return encodeObject(obj);
 }
 
 QByteArray encodeTransferEvent(quint32 sequence, const TransferEvent& event)
@@ -365,6 +378,12 @@ bool decodeLine(const QByteArray& line, Message& outMessage, QString& outError)
     }
     case MessageType::CancelTransfers:
         return true;
+    case MessageType::PauseTransfer:
+        outMessage.transfer.id = obj.value(QStringLiteral("id")).toString();
+        outMessage.transfer.state = obj.value(QStringLiteral("paused")).toBool()
+                                        ? TransferState::Started
+                                        : TransferState::Progress;
+        return !outMessage.transfer.id.isEmpty();
     case MessageType::Ready:
     case MessageType::Stop:
     case MessageType::Ping:

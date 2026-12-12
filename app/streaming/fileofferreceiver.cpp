@@ -442,6 +442,7 @@ void FileOfferReceiver::pumpQueue()
         request.setSslConfiguration(sslConfig);
         request.setTransferTimeout(m_IdleTimeoutMs);
 
+        transfer.pending = item;
         QNetworkReply* reply = nam()->get(request);
         m_Transfers.insert(reply, transfer);
         connect(reply, &QNetworkReply::readyRead, this, [this, reply]() { onReadyRead(reply); });
@@ -500,7 +501,24 @@ void FileOfferReceiver::onReadyRead(QNetworkReply* reply)
     }
 
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (status != 200) {
+    if (status == 206) {
+        // Partial content: the host honoured the Range header and the body
+        // starts at the offset already on disk.
+        it->serverSupportsRange = true;
+    } else if (status == 200) {
+        if (it->written > 0 && !it->serverSupportsRange) {
+            // The host ignored Range and sent the file from byte zero. Rewind
+            // rather than appending the head a second time.
+            ClipboardLog::warn("FileOfferReceiver: host ignored Range; restarting %s",
+                               it->offer.name.toUtf8().constData());
+            if (!it->file->seek(0) || !it->file->resize(0)) {
+                it->failure = it->file->errorString();
+                reply->abort();
+                return;
+            }
+            it->written = 0;
+        }
+    } else {
         it->failure = QStringLiteral("host answered HTTP %1").arg(status);
         reply->abort();
         return;
@@ -532,6 +550,81 @@ void FileOfferReceiver::onReadyRead(QNetworkReply* reply)
     }
 }
 
+bool FileOfferReceiver::isPaused(const QString& id) const
+{
+    for (auto it = m_Transfers.cbegin(); it != m_Transfers.cend(); ++it) {
+        if (it->offer.id == id) {
+            return it->paused;
+        }
+    }
+    return false;
+}
+
+bool FileOfferReceiver::setPaused(const QString& id, bool paused)
+{
+    for (auto it = m_Transfers.begin(); it != m_Transfers.end(); ++it) {
+        if (it->offer.id != id || it->paused == paused) {
+            continue;
+        }
+        if (paused) {
+            // Drop the socket but keep the .part file: the offset already
+            // written is what the resume request asks the host to skip.
+            it->paused = true;
+            it->failure.clear();
+            QNetworkReply* reply = it.key();
+            // Detach before aborting so onFinished() does not treat an
+            // intentional abort as a failed download and delete the partial.
+            m_Transfers.erase(it);
+            reply->disconnect(this);
+            reply->abort();
+            reply->deleteLater();
+            ClipboardLog::info("FileOfferReceiver: paused %s at %lld bytes",
+                               id.toUtf8().constData(), static_cast<long long>(it->written));
+            return true;
+        }
+
+        // Resume: keep the transfer row, rebuild the request for the remainder.
+        PendingEntry entry = it->pending;
+        Transfer transfer = *it;
+        transfer.paused = false;
+        QNetworkReply* old = it.key();
+        m_Transfers.erase(it);
+        old->disconnect(this);
+        old->abort();
+        old->deleteLater();
+
+        QUrl url;
+        if (!(entry.index < 0 ? buildDownloadUrl(entry.offerId, url)
+                              : buildEntryUrl(entry.offerId, entry.index, url))) {
+            emit pauseRejected(id, tr("no host connection"));
+            return false;
+        }
+        QNetworkRequest request(url);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                             QNetworkRequest::ManualRedirectPolicy);
+        if (transfer.written > 0) {
+            // Ask for the remainder only. A host that ignores Range answers
+            // 200 with the whole file, which onReadyRead() detects and rewinds.
+            request.setRawHeader("Range",
+                                 QStringLiteral("bytes=%1-").arg(transfer.written).toUtf8());
+        }
+        QSslConfiguration sslConfig(QSslConfiguration::defaultConfiguration());
+        sslConfig.setLocalCertificate(m_HostContext.clientCertificate);
+        sslConfig.setPrivateKey(m_HostContext.clientPrivateKey);
+        request.setSslConfiguration(sslConfig);
+        request.setTransferTimeout(m_IdleTimeoutMs);
+
+        QNetworkReply* reply = nam()->get(request);
+        m_Transfers.insert(reply, transfer);
+        connect(reply, &QNetworkReply::readyRead, this, [this, reply]() { onReadyRead(reply); });
+        connect(reply, &QNetworkReply::finished, this, [this, reply]() { onFinished(reply); });
+        ClipboardLog::info("FileOfferReceiver: resumed %s from %lld bytes", id.toUtf8().constData(),
+                           static_cast<long long>(transfer.written));
+        return true;
+    }
+    return false;
+}
+
 void FileOfferReceiver::onFinished(QNetworkReply* reply)
 {
     if (reply->bytesAvailable() > 0) {
@@ -547,6 +640,8 @@ void FileOfferReceiver::onFinished(QNetworkReply* reply)
 
     QString failure = transfer.failure;
     if (failure.isEmpty() && reply->error() != QNetworkReply::NoError) {
+        // An abort we issued for a pause never reaches here (setPaused detaches
+        // first), so any error still standing is a real one.
         failure = reply->errorString();
     }
     if (failure.isEmpty() &&

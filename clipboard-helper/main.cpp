@@ -214,6 +214,25 @@ public slots:
             return;
         }
 
+        if (message.type == ClipboardIpc::MessageType::PauseTransfer) {
+            if (m_FileOffers == nullptr) {
+                writeProtocolLine(
+                    ClipboardIpc::encodeError(message.sequence, QStringLiteral("not-ready"),
+                                              QStringLiteral("clipboard sync is not configured")));
+                return;
+            }
+            // Pausing keeps the .part file; resuming asks the host for the
+            // remainder with a Range header. The receiver reports a pause it
+            // could not apply rather than letting the row claim it worked.
+            const bool paused = message.transfer.state == ClipboardIpc::TransferState::Started;
+            if (!m_FileOffers->setPaused(message.transfer.id, paused)) {
+                writeProtocolLine(ClipboardIpc::encodeError(
+                    message.sequence, QStringLiteral("pause-rejected"),
+                    QStringLiteral("no transfer with that id can change state")));
+            }
+            return;
+        }
+
         if (message.type == ClipboardIpc::MessageType::HostFrame) {
             if (m_ClipboardEngine == nullptr) {
                 writeProtocolLine(ClipboardIpc::encodeError(message.sequence,
@@ -365,6 +384,13 @@ private:
                     [this](QString id, QString name, QString error) {
                         sendTransferEvent(ClipboardIpc::TransferState::Failed, id, name, -1,
                                           QString(), error);
+                    });
+            connect(m_FileOffers, &FileOfferReceiver::pauseRejected, this,
+                    [this](QString id, QString reason) {
+                        // Surface it as a failure of that row: a pause the
+                        // receiver refused must not look applied.
+                        sendTransferEvent(ClipboardIpc::TransferState::Failed, id, QString(), -1,
+                                          QString(), reason);
                     });
             postToEngine([engine] { engine->start(); });
         }

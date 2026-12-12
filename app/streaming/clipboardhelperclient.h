@@ -38,6 +38,9 @@ public:
     // isn't ready; progress then arrives as transferEvent(Upload).
     bool uploadFiles(const ClipboardIpc::UploadFiles& upload);
     void cancelTransfers();
+    // Asks the helper to pause or resume one download. False when the helper
+    // is not running; the helper reports a refused pause through transferEvent.
+    bool setTransferPaused(const QString& id, bool paused);
 
 signals:
     // Host file offer progress reported by the helper. Emitted from

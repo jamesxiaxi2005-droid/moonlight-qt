@@ -75,6 +75,14 @@ public:
 
     int activeTransfers() const;
 
+    // Pauses or resumes one download. Pausing aborts the reply and keeps the
+    // .part file; resuming re-requests the remainder with a Range header. The
+    // host answers 206 for a partial request, and twice in the same file when
+    // it does not support ranges, which the resume path detects and handles.
+    // Returns false when the id is unknown or already in that state.
+    bool setPaused(const QString& id, bool paused);
+    bool isPaused(const QString& id) const;
+
 public slots:
     void handleOffer(const QByteArray& payload);
 
@@ -86,6 +94,9 @@ signals:
     void transferProgress(QString id, QString name, qint64 written, qint64 total);
     void transferFinished(QString id, QString name, QString path);
     void transferFailed(QString id, QString name, QString error);
+    // A pause the receiver could not apply is reported instead of silently
+    // leaving the row claiming a state the download is not in.
+    void pauseRejected(QString id, QString reason);
 
 private:
     struct PendingEntry
@@ -107,6 +118,11 @@ private:
         // once per read.
         qint64 lastProgressMs = 0;
         QString failure;
+        // Resume support. A paused transfer keeps its .part file, drops the
+        // reply, and re-requests from this offset when resumed.
+        bool paused = false;
+        bool serverSupportsRange = false;
+        PendingEntry pending;
     };
 
     QNetworkAccessManager* nam();

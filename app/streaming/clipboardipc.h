@@ -29,6 +29,9 @@ enum class MessageType
     TransferEvent,
     UploadFiles,
     CancelTransfers,
+    // Main -> helper: pause or resume one download by offer id. The helper
+    // keeps the .part file and re-requests the remainder on resume.
+    PauseTransfer,
 };
 
 // Which clipboard flavors this client syncs, in both directions. A configure
@@ -110,6 +113,7 @@ QByteArray encodePong(quint32 sequence);
 QByteArray encodeTransferEvent(quint32 sequence, const TransferEvent& event);
 QByteArray encodeUploadFiles(quint32 sequence, const UploadFiles& upload);
 QByteArray encodeCancelTransfers(quint32 sequence);
+QByteArray encodePauseTransfer(quint32 sequence, const QString& id, bool paused);
 
 // Extract one complete bounded line. A partial line returns false without an error.
 bool takeLine(QByteArray& buffer, QByteArray& line, QString& error);

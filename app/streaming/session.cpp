@@ -4528,6 +4528,7 @@ void Session::showFileTransferWindow()
     if (m_TransferWindow == nullptr) {
         m_TransferWindow = new TransferWindow(nullptr);
         m_TransferQueue = new TransferQueue(m_TransferWindow);
+        m_TransferUploadThrottle = std::make_unique<TransferThrottle>(0);
         m_TransferWindow->setQueue(m_TransferQueue);
         m_TransferWindow->setAttribute(Qt::WA_DeleteOnClose, false);
 
@@ -4564,7 +4565,29 @@ void Session::showFileTransferWindow()
                 });
         connect(m_TransferWindow, &TransferWindow::pauseRequested, this,
                 [this](const QString& id, bool paused) {
-                    if (m_TransferQueue == nullptr || m_TransferQueue->find(id) == nullptr) {
+                    if (m_TransferQueue == nullptr) {
+                        return;
+                    }
+                    const TransferItem* item = m_TransferQueue->find(id);
+                    if (item == nullptr) {
+                        return;
+                    }
+                    bool applied = true;
+                    if (item->direction == TransferItem::Direction::Download) {
+                        // The helper owns the reply; it aborts it and keeps the
+                        // .part file, then re-requests the remainder on resume.
+                        applied = m_ClipboardHelper != nullptr &&
+                                  m_ClipboardHelper->setTransferPaused(id, paused);
+                    } else if (m_TransferUploadThrottle != nullptr) {
+                        // Uploads are answered chunk by chunk through a streaming
+                        // device, so pausing is the throttle going to zero rather
+                        // than a socket being closed.
+                        m_TransferUploadThrottle->setPaused(paused);
+                    } else {
+                        applied = false;
+                    }
+                    if (!applied) {
+                        m_TransferWindow->showError(tr("Could not pause this transfer right now."));
                         return;
                     }
                     m_TransferQueue->setState(id, paused ? TransferItem::State::Paused
