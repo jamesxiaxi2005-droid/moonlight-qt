@@ -209,6 +209,21 @@ jobs:
       # Also builds the PyroWave runtime for x64 and arm64.
       run: ./setup-deps.ps1 -PyroWave Require
 
+    # The action unpacks its download with unzip, which the windows-2022 image
+    # does not ship on PATH. Without this the job dies at Install Qt and every
+    # build step below is skipped, which reads like a code failure and is not.
+    - name: Provide unzip for the Qt installer
+      shell: pwsh
+      run: |
+        if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          if (!(Test-Path $sevenZip)) { throw "Neither unzip nor 7-Zip is available" }
+          $shimDir = Join-Path $env:RUNNER_TEMP "unzip-shim"
+          New-Item -ItemType Directory -Force -Path $shimDir | Out-Null
+          Set-Content -Path (Join-Path $shimDir "unzip.bat") -Value "`"$sevenZip`" x -y -o. %*"
+          Add-Content -Path $env:GITHUB_PATH -Value $shimDir
+        }
+
     - name: Install Qt
       uses: jdpurcell/install-qt-action@v5
       with:
