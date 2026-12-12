@@ -835,6 +835,8 @@ OverlayMenuPanel::MenuTab OverlayMenuPanel::tabForAction(MenuAction action)
     case MenuAction::SelectRemoteUsbDevice:
     case MenuAction::ReleaseRemoteUsbDevice:
     case MenuAction::RunHostCommand:
+    case MenuAction::ShowHostFiles:
+    case MenuAction::OpenFileTransfer:
         return MenuTab::Host;
     default:
         // Global gear actions have no content-tab owner; Quick is their
@@ -1068,6 +1070,8 @@ void OverlayMenuPanel::buildMenuLevels()
                         m_FileMappingState == FileMappingState::Available ||
                             m_FileMappingState == FileMappingState::Open,
                         false });
+    entries.push_back({ tr("File Transfer"), QString(), MenuItemType::Action,
+                        MenuAction::OpenFileTransfer, 0, true, false, false });
     entries.push_back({ tr("Cancel Sending Files"), QString(), MenuItemType::Action,
                         MenuAction::CancelFileTransfer, 0, m_FileTransferActive, false, false });
     // Session

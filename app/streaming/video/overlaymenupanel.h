@@ -79,6 +79,7 @@ public:
         PasteText,
         TogglePointerRegionLock,
         ShowHostFiles,
+        OpenFileTransfer,
         SelectRemoteUsbDevice,
         ReleaseRemoteUsbDevice,
         // Microphone

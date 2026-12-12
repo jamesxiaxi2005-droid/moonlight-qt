@@ -296,6 +296,10 @@ SOURCES += \
     streaming/audio/dualsensehaptics.cpp \
     streaming/audio/renderers/sdlaud.cpp \
     streaming/bandwidth.cpp \
+    streaming/transferthrottle.cpp \
+    streaming/transferqueue.cpp \
+    streaming/transferchunkdevice.cpp \
+    streaming/transferwindow.cpp \
     gui/computermodel.cpp \
     gui/shortcutmodel.cpp \
     gui/keymacromodel.cpp \
@@ -410,6 +414,10 @@ HEADERS += \
     streaming/video/decoder.h \
     streaming/video/framegapclassifier.h \
     streaming/bandwidth.h \
+    streaming/transferthrottle.h \
+    streaming/transferqueue.h \
+    streaming/transferchunkdevice.h \
+    streaming/transferwindow.h \
     streaming/stats/sessionstatsrecorder.h \
     streaming/stats/sessionsummary.h \
     streaming/stats/statsmath.h \

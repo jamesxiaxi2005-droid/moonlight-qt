@@ -29,9 +29,12 @@
 #include "streamquality.h"
 #include "sunshineabrruntime.h"
 #include "clipboardipc.h"
+#include "transferqueue.h"
 #ifndef STEAM_LINK
 #include "micstream.h"
 #endif
+
+class TransferWindow;
 
 namespace FileMappingUx {
 struct ProbeState;
@@ -369,6 +372,8 @@ private:
     void onClipboardHelperLost();
     void processQtOverlayEvents();
     void updateFileMappingMenuState();
+    void showFileTransferWindow();
+    void restoreCaptureAfterTransferWindow();
     void updateRemoteUsbMenuState();
     // Host actions: Send Keys and Host Commands (sessionhostactions.cpp)
     void registerHostActionShortcuts();
@@ -680,6 +685,10 @@ private:
     std::optional<PreparedStreamConfiguration> m_PreparedStreamConfiguration;
     QString m_StreamConfigurationResultMessage;
     OverlayMenuPanel* m_MenuPanel; // Qt-based overlay menu window
+    TransferWindow* m_TransferWindow = nullptr;
+    TransferQueue* m_TransferQueue = nullptr;
+    qint64 m_TransferRateLimit = 0;
+    bool m_WasCapturedBeforeTransferWindow = false;
     OverlayMenuButton* m_MenuButton = nullptr; // Qt-based floating menu button
     bool m_MenuDetached = false;
     std::optional<bool> m_PendingMenuDetached;

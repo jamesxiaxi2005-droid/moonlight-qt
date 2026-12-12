@@ -6,6 +6,8 @@
 #include "filemappingux.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
+#include "streaming/transferqueue.h"
+#include "streaming/transferwindow.h"
 #ifdef HAS_QT_SDL_WAYLAND_BRIDGE
 #include "streaming/waylandqtsdlbridge.h"
 #include "streaming/waylandwindowmetrics.h"
@@ -4280,6 +4282,10 @@ void Session::dispatchQtMenuAction(OverlayMenuPanel::MenuAction action)
         m_DeferCaptureRestore = true;
         break;
 
+    case OverlayMenuPanel::MenuAction::OpenFileTransfer:
+        showFileTransferWindow();
+        return;
+
     case OverlayMenuPanel::MenuAction::ShowHostFiles:
         appendFileMappingDiagnostic(
                 QStringLiteral("overlay.click_host_files"),
@@ -4504,6 +4510,87 @@ void Session::processQtOverlayEvents()
         m_MacQtEventPumpInputGuard->finishEventProcessing();
     }
 #endif
+}
+
+void Session::restoreCaptureAfterTransferWindow()
+{
+    if (!m_WasCapturedBeforeTransferWindow) {
+        return;
+    }
+    m_WasCapturedBeforeTransferWindow = false;
+    if (m_InputHandler != nullptr && isStreamingWindowVisible()) {
+        m_InputHandler->setCaptureActive(true);
+    }
+}
+
+void Session::showFileTransferWindow()
+{
+    if (m_TransferWindow == nullptr) {
+        m_TransferWindow = new TransferWindow(nullptr);
+        m_TransferQueue = new TransferQueue(m_TransferWindow);
+        m_TransferWindow->setQueue(m_TransferQueue);
+        m_TransferWindow->setAttribute(Qt::WA_DeleteOnClose, false);
+
+        connect(
+            m_TransferWindow, &TransferWindow::rateLimitChanged, this,
+            [this](qint64 bytesPerSecond) {
+                m_TransferRateLimit = bytesPerSecond;
+                showStreamingToast(
+                    bytesPerSecond == 0
+                        ? tr("Transfer limit off")
+                        : tr("Transfer limit %1").arg(TransferWindow::formatRate(bytesPerSecond)),
+                    1500);
+            });
+        connect(m_TransferWindow, &TransferWindow::uploadRequested, this,
+                [this](const QStringList& paths) {
+                    if (m_ClipboardHelper == nullptr) {
+                        m_TransferWindow->showError(tr("Clipboard helper is not running."));
+                        return;
+                    }
+                    ClipboardIpc::UploadFiles upload;
+                    upload.paths = paths;
+                    upload.intent = QStringLiteral("drop");
+                    if (!m_ClipboardHelper->uploadFiles(upload)) {
+                        m_TransferWindow->showError(tr("Could not ask the helper to send files."));
+                        return;
+                    }
+                    for (const QString& path : paths) {
+                        m_TransferQueue->add(QFileInfo(path).fileName(),
+                                             TransferItem::Direction::Upload,
+                                             QFileInfo(path).size());
+                    }
+                    m_TransferWindow->showStatus(
+                        tr("Sending %1 item(s) to the host.").arg(paths.size()));
+                });
+        connect(m_TransferWindow, &TransferWindow::pauseRequested, this,
+                [this](const QString& id, bool paused) {
+                    if (m_TransferQueue == nullptr || m_TransferQueue->find(id) == nullptr) {
+                        return;
+                    }
+                    m_TransferQueue->setState(id, paused ? TransferItem::State::Paused
+                                                         : TransferItem::State::Running);
+                });
+        connect(m_TransferWindow, &TransferWindow::closeRequested, this, [this]() {
+            m_TransferWindow->hide();
+            restoreCaptureAfterTransferWindow();
+        });
+    }
+
+    m_TransferWindow->setLocalDirectory(m_TransferWindow->localDirectory());
+    m_TransferWindow->setRemoteEntries(QStringList(), tr("Desktop · read only"));
+    // Same hand-off the overlay menu performs: while a normal window owns the
+    // pointer the stream must stop capturing it, or the cursor stays locked to
+    // the streaming window and the transfer window cannot be clicked at all.
+    m_WasCapturedBeforeTransferWindow =
+        m_InputHandler != nullptr &&
+        (m_InputHandler->cancelMouseHoldRelease() || m_InputHandler->isCaptureActive());
+    if (m_WasCapturedBeforeTransferWindow) {
+        m_InputHandler->setCaptureActive(false);
+    }
+    SDL_FlushEvent(SDL_MOUSEMOTION);
+    m_TransferWindow->show();
+    m_TransferWindow->raise();
+    m_TransferWindow->activateWindow();
 }
 
 void Session::updateFileMappingMenuState()
@@ -7501,7 +7588,12 @@ void Session::exec()
         // 本泵——1000Hz 鼠标的 URB 洪流不再与输入处理争抢本线程。
         // Qt owns the native Wayland toplevel and must continuously process
         // configure, input, and close events for the surface imported by SDL.
+        // The transfer window is a plain QWidget: it only repaints and only
+        // sees mouse clicks while this loop pumps Qt. Without the entry below
+        // it would show up during a stream and then ignore every click, which
+        // looks exactly like a hang.
         return m_WaylandStreamWindow != nullptr ||
+               (m_TransferWindow && m_TransferWindow->isVisible()) ||
                (m_MenuPanel && m_MenuPanel->needsEventProcessing()) ||
                (m_MenuButton && m_MenuButton->needsEventProcessing()) ||
                (m_HostCommandRunner && m_HostCommandRunner->isBusy()) ||
