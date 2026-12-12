@@ -218,9 +218,17 @@ jobs:
       run: |
         if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
           choco install unzip -y --no-progress
-          refreshenv
         }
-        unzip -v | Select-Object -First 1
+        # Chocolatey's shim lives in its own bin directory; the install above
+        # already added it, but the running process needs it explicitly.
+        $chocoBin = Join-Path $env:ProgramData "chocolatey\bin"
+        if ((Test-Path $chocoBin) -and ($env:PATH -notlike "*$chocoBin*")) {
+          Add-Content -Path $env:GITHUB_PATH -Value $chocoBin
+          $env:PATH = "$chocoBin;$env:PATH"
+        }
+        $resolved = Get-Command unzip -ErrorAction SilentlyContinue
+        if (-not $resolved) { throw "unzip is still not on PATH" }
+        Write-Host "unzip available at $($resolved.Source)"
 
     - name: Install Qt
       uses: jdpurcell/install-qt-action@v5
