@@ -80,6 +80,37 @@ class StreamingEventPumpTests(unittest.TestCase):
         self.assertIn("isVisible()", body)
 
 
+class RemoteListingTests(unittest.TestCase):
+    """The remote pane has to ask the host, not render a constant.
+
+    An empty remote list with a placeholder caption looks like a finished
+    feature and is indistinguishable from a host that shares nothing. The
+    listing therefore runs on a worker (the client blocks on its socket) and
+    reports failures instead of leaving the pane silently empty.
+    """
+
+    def test_session_lists_the_host_directory(self):
+        session = read("app/streaming/session.cpp")
+        self.assertIn("TransferRemoteListTask", session)
+        start = session.index("void Session::refreshTransferRemoteList()")
+        end = session.index("\n}\n", start)
+        body = session[start:end]
+        self.assertIn("QThreadPool", body)
+        # Touching the widget from the worker thread would be a crash.
+        self.assertIn("Qt::QueuedConnection", body)
+
+    def test_refresh_button_is_connected(self):
+        session = read("app/streaming/session.cpp")
+        self.assertIn("&TransferWindow::refreshRemoteRequested", session)
+
+    def test_failure_is_reported_not_swallowed(self):
+        session = read("app/streaming/session.cpp")
+        start = session.index("void Session::refreshTransferRemoteList()")
+        end = session.index("\n}\n", start)
+        body = session[start:end]
+        self.assertIn("showError", body)
+
+
 class InputCaptureHandoffTests(unittest.TestCase):
     """A visible window has to own the pointer, not the stream.
 

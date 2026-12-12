@@ -3,6 +3,8 @@
 #include "videocallbacks.h"
 #include "clipboardhelperclient.h"
 #include "filemappingclient.h"
+#include "filemappingprotocoladapter.h"
+#include "vfs/protocol_remote_vfs.h"
 #include "filemappingux.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
@@ -96,6 +98,7 @@
 #include <QDateTime>
 #include <QLocale>
 #include <QFileInfo>
+#include <QPointer>
 #include <QThreadPool>
 #include <QRunnable>
 #include <QReadLocker>
@@ -4512,6 +4515,102 @@ void Session::processQtOverlayEvents()
 #endif
 }
 
+class TransferRemoteListTask : public QRunnable
+{
+public:
+    using Callback = std::function<void(bool ok, const QStringList& names, const QString& error)>;
+
+    TransferRemoteListTask(NvComputer computer, Callback callback)
+        : m_Computer(std::move(computer)), m_Callback(std::move(callback))
+    {
+    }
+
+    void run() override
+    {
+        auto client = std::make_shared<FileMappingProtocolAdapter>(m_Computer);
+        FileMapping::Capability capability = client->fetchCapability(3000);
+        if (!capability.enabled) {
+            m_Callback(false, QStringList(),
+                       capability.error.isEmpty() ? QObject::tr("Host file sharing is off")
+                                                  : capability.error);
+            return;
+        }
+        const FileMapping::Error connectError = client->connectSession(capability, 5000);
+        if (!connectError.ok()) {
+            m_Callback(false, QStringList(), connectError.message);
+            return;
+        }
+
+        auto vfs = std::make_shared<FileMapping::ProtocolRemoteVfs>(client, 5000);
+        const FileMapping::ChildrenResult root = vfs->children(FileMapping::VfsItemId::root());
+        if (!root.ok()) {
+            m_Callback(false, QStringList(), root.error.message);
+            return;
+        }
+        // The root level lists the host's shared mappings, not files. Descend
+        // into the first one, which is the folder the user actually shared.
+        QStringList names;
+        if (!root.items.isEmpty()) {
+            const FileMapping::ChildrenResult inside = vfs->children(root.items.first().id);
+            if (!inside.ok()) {
+                m_Callback(false, QStringList(), inside.error.message);
+                return;
+            }
+            for (const FileMapping::VfsItem& item : inside.items) {
+                names.append(item.directory ? item.displayName + QLatin1Char('/')
+                                            : item.displayName);
+            }
+        }
+        m_Callback(true, names, QString());
+    }
+
+private:
+    NvComputer m_Computer;
+    Callback m_Callback;
+};
+
+void Session::refreshTransferRemoteList()
+{
+    if (m_TransferWindow == nullptr || m_Computer == nullptr) {
+        return;
+    }
+    if (m_TransferRemoteListBusy) {
+        return;
+    }
+    m_TransferRemoteListBusy = true;
+    m_TransferWindow->setRemoteBusy(true);
+
+    // The listing runs on a worker: FileMappingClient blocks on its socket and
+    // this is the thread that renders video and handles input.
+    NvComputer computer = *m_Computer;
+    QPointer<Session> guard(this);
+    QThreadPool::globalInstance()->start(new TransferRemoteListTask(
+        std::move(computer), [guard](bool ok, const QStringList& names, const QString& error) {
+            if (guard == nullptr) {
+                return;
+            }
+            // Queued back to the session thread: the callback runs on the
+            // worker, and touching widgets from there is a crash.
+            QMetaObject::invokeMethod(
+                guard.data(),
+                [guard, ok, names, error]() {
+                    if (guard == nullptr || guard->m_TransferWindow == nullptr) {
+                        return;
+                    }
+                    guard->m_TransferRemoteListBusy = false;
+                    if (!ok) {
+                        guard->m_TransferWindow->setRemoteEntries(
+                            QStringList(), QObject::tr("Host sharing unavailable"));
+                        guard->m_TransferWindow->showError(error);
+                        return;
+                    }
+                    guard->m_TransferWindow->setRemoteEntries(
+                        names, QObject::tr("%1 items · read only").arg(names.size()));
+                },
+                Qt::QueuedConnection);
+        }));
+}
+
 void Session::restoreCaptureAfterTransferWindow()
 {
     if (!m_WasCapturedBeforeTransferWindow) {
@@ -4593,6 +4692,8 @@ void Session::showFileTransferWindow()
                     m_TransferQueue->setState(id, paused ? TransferItem::State::Paused
                                                          : TransferItem::State::Running);
                 });
+        connect(m_TransferWindow, &TransferWindow::refreshRemoteRequested, this,
+                [this]() { refreshTransferRemoteList(); });
         connect(m_TransferWindow, &TransferWindow::closeRequested, this, [this]() {
             m_TransferWindow->hide();
             restoreCaptureAfterTransferWindow();
@@ -4601,6 +4702,7 @@ void Session::showFileTransferWindow()
 
     m_TransferWindow->setLocalDirectory(m_TransferWindow->localDirectory());
     m_TransferWindow->setRemoteEntries(QStringList(), tr("Desktop · read only"));
+    refreshTransferRemoteList();
     // Same hand-off the overlay menu performs: while a normal window owns the
     // pointer the stream must stop capturing it, or the cursor stays locked to
     // the streaming window and the transfer window cannot be clicked at all.

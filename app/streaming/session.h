@@ -375,6 +375,7 @@ private:
     void updateFileMappingMenuState();
     void showFileTransferWindow();
     void restoreCaptureAfterTransferWindow();
+    void refreshTransferRemoteList();
     void updateRemoteUsbMenuState();
     // Host actions: Send Keys and Host Commands (sessionhostactions.cpp)
     void registerHostActionShortcuts();
@@ -691,6 +692,7 @@ private:
     qint64 m_TransferRateLimit = 0;
     bool m_WasCapturedBeforeTransferWindow = false;
     std::unique_ptr<TransferThrottle> m_TransferUploadThrottle;
+    bool m_TransferRemoteListBusy = false;
     OverlayMenuButton* m_MenuButton = nullptr; // Qt-based floating menu button
     bool m_MenuDetached = false;
     std::optional<bool> m_PendingMenuDetached;
