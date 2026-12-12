@@ -29,6 +29,8 @@
 #include "streamquality.h"
 #include "sunshineabrruntime.h"
 #include "clipboardipc.h"
+#include <QHash>
+
 #include "transferqueue.h"
 #include "transferthrottle.h"
 #ifndef STEAM_LINK
@@ -374,6 +376,7 @@ private:
     void processQtOverlayEvents();
     void updateFileMappingMenuState();
     void showFileTransferWindow();
+    void updateTransferQueueFromEvent(const ClipboardIpc::TransferEvent& event);
     void restoreCaptureAfterTransferWindow();
     void refreshTransferRemoteList();
     void updateRemoteUsbMenuState();
@@ -693,6 +696,10 @@ private:
     bool m_WasCapturedBeforeTransferWindow = false;
     std::unique_ptr<TransferThrottle> m_TransferUploadThrottle;
     bool m_TransferRemoteListBusy = false;
+    // Live download workers keyed by queue id, so Cancel can reach the one it
+    // names. Stored as an opaque pointer because the task type is private to
+    // session.cpp; the cancel path needs only its two flags.
+    QHash<QString, void*> m_TransferTasks;
     OverlayMenuButton* m_MenuButton = nullptr; // Qt-based floating menu button
     bool m_MenuDetached = false;
     std::optional<bool> m_PendingMenuDetached;

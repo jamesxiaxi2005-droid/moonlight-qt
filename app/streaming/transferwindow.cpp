@@ -268,9 +268,9 @@ void TransferWindow::buildUi()
         }
     });
     connect(m_PullButton, &QPushButton::clicked, this, [this]() {
-        const QStringList names = selectedRemoteNames();
-        if (!names.isEmpty()) {
-            emit downloadRequested(names);
+        const QVector<RemoteEntry> entries = selectedRemoteEntries();
+        if (!entries.isEmpty()) {
+            emit downloadRequested(entries);
         }
     });
     connect(m_RateDown, &QPushButton::clicked, this, [this]() {
@@ -359,14 +359,17 @@ void TransferWindow::refreshLocalList()
     updateActionState();
 }
 
-void TransferWindow::setRemoteEntries(const QStringList& names, const QString& status)
+void TransferWindow::setRemoteEntries(const QVector<RemoteEntry>& entries, const QString& status)
 {
-    m_RemoteNames = names;
+    m_RemoteEntries = entries;
     m_RemoteList->clear();
-    for (const QString& name : names) {
-        new QListWidgetItem(name, m_RemoteList);
+    for (int i = 0; i < entries.size(); ++i) {
+        auto* item = new QListWidgetItem(entries.at(i).name, m_RemoteList);
+        // The index is the only thing stored: the vector itself is what the
+        // transport reads, so a stale label can never be turned into a request.
+        item->setData(Qt::UserRole, i);
     }
-    m_RemoteSummary->setText(status.isEmpty() ? tr("%1 items").arg(names.size()) : status);
+    m_RemoteSummary->setText(status.isEmpty() ? tr("%1 items").arg(entries.size()) : status);
     m_RemoteBusy = false;
     updateActionState();
 }
@@ -517,14 +520,20 @@ QStringList TransferWindow::selectedLocalPaths() const
     return paths;
 }
 
-QStringList TransferWindow::selectedRemoteNames() const
+QVector<TransferWindow::RemoteEntry> TransferWindow::selectedRemoteEntries() const
 {
-    QStringList names;
+    QVector<RemoteEntry> picked;
     const QList<QListWidgetItem*> selected = m_RemoteList->selectedItems();
     for (QListWidgetItem* item : selected) {
-        names << item->text();
+        const int index = item->data(Qt::UserRole).toInt();
+        if (index >= 0 && index < m_RemoteEntries.size()) {
+            const RemoteEntry& entry = m_RemoteEntries.at(index);
+            if (!entry.directory) {
+                picked.append(entry);
+            }
+        }
     }
-    return names;
+    return picked;
 }
 
 void TransferWindow::updateActionState()

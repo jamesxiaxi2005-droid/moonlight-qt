@@ -36,9 +36,21 @@ public:
     void setLocalDirectory(const QString& path);
     QString localDirectory() const;
 
-    // Remote side is fixed to the host desktop: the host protocol has no
+    // One row of the host pane. The window keeps the identity the transport
+    // needs (mapping + path) alongside the label, because a filename alone
+    // cannot be turned back into a request.
+    //
+    // The remote side is fixed to the host's shared folder: the protocol has no
     // arbitrary path browsing, so the window says so instead of pretending.
-    void setRemoteEntries(const QStringList& names, const QString& status);
+    struct RemoteEntry
+    {
+        QString name;
+        QString mappingId;
+        QString remotePath;
+        qint64 size = -1;
+        bool directory = false;
+    };
+    void setRemoteEntries(const QVector<RemoteEntry>& entries, const QString& status);
     void setRemoteBusy(bool busy);
 
     void setQueue(TransferQueue* queue);
@@ -58,7 +70,7 @@ public:
 
 signals:
     void uploadRequested(const QStringList& localPaths);
-    void downloadRequested(const QStringList& remoteNames);
+    void downloadRequested(const QVector<RemoteEntry>& remoteEntries);
     void pauseRequested(const QString& id, bool paused);
     void cancelRequested(const QString& id);
     void rateLimitChanged(qint64 bytesPerSecond);
@@ -75,7 +87,7 @@ private:
     void refreshQueue();
     void updateActionState();
     QStringList selectedLocalPaths() const;
-    QStringList selectedRemoteNames() const;
+    QVector<RemoteEntry> selectedRemoteEntries() const;
 
     QLineEdit* m_LocalPath = nullptr;
     QListWidget* m_LocalList = nullptr;
@@ -97,7 +109,7 @@ private:
 
     TransferQueue* m_Queue = nullptr;
     QString m_LocalDirectory;
-    QStringList m_RemoteNames;
+    QVector<RemoteEntry> m_RemoteEntries;
     QVector<QString> m_QueueRows; // item ids currently laid out, in order
     qint64 m_RateLimit = 0;
     bool m_RemoteBusy = false;

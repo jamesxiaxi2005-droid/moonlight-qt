@@ -6538,4 +6538,171 @@ Choose another video codec in Settings if this keeps happening.</source>
         <translation>确定</translation>
     </message>
 </context>
+<context>
+    <name>TransferWindow</name>
+    <message>
+        <source>File Transfer</source>
+        <translation>文件传输</translation>
+    </message>
+    <message>
+        <source>THIS PC</source>
+        <translation>本机</translation>
+    </message>
+    <message>
+        <source>HOST</source>
+        <translation>远端</translation>
+    </message>
+    <message>
+        <source>DIRECTION</source>
+        <translation>传输方向</translation>
+    </message>
+    <message>
+        <source>QUEUE</source>
+        <translation>传输队列</translation>
+    </message>
+    <message>
+        <source>Send</source>
+        <translation>发送</translation>
+    </message>
+    <message>
+        <source>Fetch</source>
+        <translation>取回</translation>
+    </message>
+    <message>
+        <source>Up</source>
+        <translation>上一级</translation>
+    </message>
+    <message>
+        <source>Refresh</source>
+        <translation>刷新</translation>
+    </message>
+    <message>
+        <source>Limit</source>
+        <translation>限速</translation>
+    </message>
+    <message>
+        <source>Unlimited</source>
+        <translation>不限速</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>暂停</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>继续</translation>
+    </message>
+    <message>
+        <source>Show</source>
+        <translation>打开位置</translation>
+    </message>
+    <message>
+        <source>Waiting</source>
+        <translation>等待中</translation>
+    </message>
+    <message>
+        <source>Transferring</source>
+        <translation>传输中</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>已暂停</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>已完成</translation>
+    </message>
+    <message>
+        <source>Failed</source>
+        <translation>失败</translation>
+    </message>
+    <message>
+        <source>Cancelled</source>
+        <translation>已取消</translation>
+    </message>
+    <message>
+        <source>Reading host desktop...</source>
+        <translation>正在读取远端桌面…</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>桌面</translation>
+    </message>
+    <message>
+        <source>That folder does not exist.</source>
+        <translation>该文件夹不存在。</translation>
+    </message>
+    <message>
+        <source>%1 items</source>
+        <translation>%1 项</translation>
+    </message>
+    <message>
+        <source>%1 items · %2 running · %3 paused</source>
+        <translation>%1 项 · %2 进行中 · %3 已暂停</translation>
+    </message>
+    <message>
+        <source>%1 s left</source>
+        <translation>剩 %1 秒</translation>
+    </message>
+    <message>
+        <source>%1 min left</source>
+        <translation>剩 %1 分钟</translation>
+    </message>
+    <message>
+        <source>%1 h %2 min left</source>
+        <translation>剩 %1 小时 %2 分</translation>
+    </message>
+    <message>
+        <source>Offering %1 item(s) to the host…</source>
+        <translation>正在向远端提供 %1 个文件…</translation>
+    </message>
+    <message>
+        <source>Could not ask the helper to send files.</source>
+        <translation>无法让传输进程发送文件。</translation>
+    </message>
+    <message>
+        <source>Clipboard helper is not running.</source>
+        <translation>传输进程未运行。</translation>
+    </message>
+    <message>
+        <source>Could not pause this transfer right now.</source>
+        <translation>现在无法暂停这个传输。</translation>
+    </message>
+    <message>
+        <source>Transfer failed</source>
+        <translation>传输失败</translation>
+    </message>
+    <message>
+        <source>Saved %1</source>
+        <translation>已保存 %1</translation>
+    </message>
+    <message>
+        <source>%1 files</source>
+        <translation>%1 个文件</translation>
+    </message>
+    <message>
+        <source>Host sent %1 of %2 bytes</source>
+        <translation>远端只发送了 %1 / %2 字节</translation>
+    </message>
+    <message>
+        <source>Cannot finish writing the file</source>
+        <translation>无法完成写入</translation>
+    </message>
+    <message>
+        <source>Host is not sharing any folder</source>
+        <translation>远端没有共享任何文件夹</translation>
+    </message>
+    <message>
+        <source>Host sharing unavailable</source>
+        <translation>远端共享不可用</translation>
+    </message>
+    <message>
+        <source>%1 items · read only</source>
+        <translation>%1 项 · 只读</translation>
+    </message>
+</context>
 </TS>

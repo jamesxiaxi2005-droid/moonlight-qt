@@ -4523,7 +4523,9 @@ void Session::processQtOverlayEvents()
 class TransferRemoteListTask : public QRunnable
 {
 public:
-    using Callback = std::function<void(bool ok, const QStringList& names, const QString& error)>;
+    using Entry = TransferWindow::RemoteEntry;
+    using Callback =
+        std::function<void(bool ok, const QVector<Entry>& entries, const QString& error)>;
 
     TransferRemoteListTask(NvComputer computer, Callback callback)
         : m_Computer(std::move(computer)), m_Callback(std::move(callback))
@@ -4535,43 +4537,176 @@ public:
         auto client = std::make_shared<FileMappingProtocolAdapter>(m_Computer);
         const FileMapping::Capability capability = client->fetchCapability(3000);
         if (!capability.enabled) {
-            m_Callback(false, QStringList(),
+            m_Callback(false, QVector<Entry>(),
                        capability.error.ok() ? QObject::tr("Host is not sharing any folder")
                                              : capability.error.message);
             return;
         }
         const FileMapping::Error connectError = client->connectSession(capability, 5000);
         if (!connectError.ok()) {
-            m_Callback(false, QStringList(), connectError.message);
+            m_Callback(false, QVector<Entry>(), connectError.message);
             return;
         }
 
         auto vfs = std::make_shared<FileMapping::ProtocolRemoteVfs>(client, 5000);
         const FileMapping::ChildrenResult root = vfs->children(FileMapping::VfsItemId::root());
         if (!root.ok()) {
-            m_Callback(false, QStringList(), root.error.message);
+            m_Callback(false, QVector<Entry>(), root.error.message);
             return;
         }
         // The root level lists the host's shared mappings, not files. Descend
         // into the first one, which is the folder the user actually shared.
-        QStringList names;
+        QVector<Entry> entries;
         if (!root.items.isEmpty()) {
             const FileMapping::ChildrenResult inside = vfs->children(root.items.first().id);
             if (!inside.ok()) {
-                m_Callback(false, QStringList(), inside.error.message);
+                m_Callback(false, QVector<Entry>(), inside.error.message);
                 return;
             }
             for (const FileMapping::VfsItem& item : inside.items) {
-                names.append(item.directory ? item.displayName + QLatin1Char('/')
-                                            : item.displayName);
+                Entry entry;
+                entry.name =
+                    item.directory ? item.displayName + QLatin1Char('/') : item.displayName;
+                entry.mappingId = item.mappingId;
+                entry.remotePath = item.remotePath;
+                entry.size = qint64(item.size);
+                entry.directory = item.directory;
+                entries.append(entry);
             }
         }
-        m_Callback(true, names, QString());
+        m_Callback(true, entries, QString());
     }
 
 private:
     NvComputer m_Computer;
     Callback m_Callback;
+};
+
+class TransferDownloadTask : public QRunnable
+{
+public:
+    using ProgressCallback = std::function<void(qint64 written, qint64 total)>;
+    using DoneCallback = std::function<void(bool ok, const QString& path, const QString& error)>;
+
+    TransferDownloadTask(NvComputer computer, QString mappingId, QString remotePath,
+                         QString localPath, qint64 size, ProgressCallback progress,
+                         DoneCallback done)
+        : m_Computer(std::move(computer)), m_MappingId(std::move(mappingId)),
+          m_RemotePath(std::move(remotePath)), m_LocalPath(std::move(localPath)), m_Size(size),
+          m_Progress(std::move(progress)), m_Done(std::move(done))
+    {
+    }
+
+    // Pauses the copy between chunks. The socket lives on this worker thread,
+    // so the flag is read here and written from the UI thread.
+    void setPaused(bool paused) { m_Paused.store(paused); }
+
+    // Cancelling has to survive a pause, so it is a second flag rather than a
+    // third state: a cancelled task that is also paused must still exit.
+    void setCancelled(bool cancelled) { m_Cancelled.store(cancelled); }
+
+    void run() override
+    {
+        auto client = std::make_shared<FileMappingProtocolAdapter>(m_Computer);
+        const FileMapping::Capability capability = client->fetchCapability(3000);
+        if (!capability.enabled) {
+            m_Done(false, QString(),
+                   capability.error.ok() ? QObject::tr("Host is not sharing any folder")
+                                         : capability.error.message);
+            return;
+        }
+        const FileMapping::Error connectError = client->connectSession(capability, 5000);
+        if (!connectError.ok()) {
+            m_Done(false, QString(), connectError.message);
+            return;
+        }
+
+        auto vfs = std::make_shared<FileMapping::ProtocolRemoteVfs>(client, 5000);
+        const FileMapping::OpenResult opened =
+            vfs->open(FileMapping::ProtocolRemoteVfs::nodeId(m_MappingId, m_RemotePath));
+        if (!opened.ok()) {
+            m_Done(false, QString(), opened.error.message);
+            return;
+        }
+
+        QFile out(m_LocalPath + QStringLiteral(".part"));
+        if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            m_Done(false, QString(), out.errorString());
+            return;
+        }
+
+        qint64 written = 0;
+        constexpr quint32 kChunk = 256 * 1024;
+        while (true) {
+            while (m_Paused.load() && !m_Cancelled.load()) {
+                QThread::msleep(50);
+            }
+            if (m_Cancelled.load()) {
+                out.close();
+                QFile::remove(out.fileName());
+                m_Done(false, QString(), QObject::tr("Cancelled"));
+                return;
+            }
+            const FileMapping::ReadResult chunk =
+                vfs->read(opened.handle, quint64(written), kChunk);
+            if (!chunk.ok()) {
+                out.close();
+                QFile::remove(out.fileName());
+                m_Done(false, QString(), chunk.error.message);
+                return;
+            }
+            if (chunk.data.isEmpty()) {
+                break;
+            }
+            if (out.write(chunk.data) != chunk.data.size()) {
+                const QString reason = out.errorString();
+                out.close();
+                QFile::remove(out.fileName());
+                m_Done(false, QString(), reason);
+                return;
+            }
+            written += chunk.data.size();
+            if (m_Progress) {
+                m_Progress(written, m_Size > 0 ? m_Size : written);
+            }
+        }
+        vfs->close(opened.handle);
+        out.close();
+
+        if (m_Size > 0 && written != m_Size) {
+            QFile::remove(out.fileName());
+            m_Done(false, QString(),
+                   QObject::tr("Host sent %1 of %2 bytes").arg(written).arg(m_Size));
+            return;
+        }
+        // Never overwrite an existing file: the window is a viewer, not a mover.
+        QString finalPath = m_LocalPath;
+        int suffix = 1;
+        while (QFileInfo::exists(finalPath)) {
+            finalPath = QStringLiteral("%1 (%2)%3")
+                            .arg(m_LocalPath.left(m_LocalPath.size() -
+                                                  QFileInfo(m_LocalPath).suffix().size() - 1))
+                            .arg(suffix++)
+                            .arg(QLatin1Char('.') + QFileInfo(m_LocalPath).suffix());
+        }
+        if (!QFile::rename(out.fileName(), finalPath)) {
+            QFile::remove(out.fileName());
+            m_Done(false, QString(), QObject::tr("Cannot finish writing the file"));
+            return;
+        }
+        m_Done(true, finalPath, QString());
+    }
+
+private:
+    NvComputer m_Computer;
+    QString m_MappingId;
+    QString m_RemotePath;
+    QString m_LocalPath;
+    qint64 m_Size;
+    ProgressCallback m_Progress;
+    DoneCallback m_Done;
+    std::atomic<bool> m_Paused{ false };
+    std::atomic<bool> m_Cancelled{ false };
 };
 
 void Session::refreshTransferRemoteList()
@@ -4590,7 +4725,8 @@ void Session::refreshTransferRemoteList()
     NvComputer computer = *m_Computer;
     QPointer<Session> guard(this);
     QThreadPool::globalInstance()->start(new TransferRemoteListTask(
-        std::move(computer), [guard](bool ok, const QStringList& names, const QString& error) {
+        std::move(computer), [guard](bool ok, const QVector<TransferWindow::RemoteEntry>& entries,
+                                     const QString& error) {
             if (guard == nullptr) {
                 return;
             }
@@ -4598,19 +4734,20 @@ void Session::refreshTransferRemoteList()
             // worker, and touching widgets from there is a crash.
             QMetaObject::invokeMethod(
                 guard.data(),
-                [guard, ok, names, error]() {
+                [guard, ok, entries, error]() {
                     if (guard == nullptr || guard->m_TransferWindow == nullptr) {
                         return;
                     }
                     guard->m_TransferRemoteListBusy = false;
                     if (!ok) {
                         guard->m_TransferWindow->setRemoteEntries(
-                            QStringList(), QObject::tr("Host sharing unavailable"));
+                            QVector<TransferWindow::RemoteEntry>(),
+                            QObject::tr("Host sharing unavailable"));
                         guard->m_TransferWindow->showError(error);
                         return;
                     }
                     guard->m_TransferWindow->setRemoteEntries(
-                        names, QObject::tr("%1 items · read only").arg(names.size()));
+                        entries, QObject::tr("%1 items · read only").arg(entries.size()));
                 },
                 Qt::QueuedConnection);
         }));
@@ -4624,6 +4761,48 @@ void Session::restoreCaptureAfterTransferWindow()
     m_WasCapturedBeforeTransferWindow = false;
     if (m_InputHandler != nullptr && isStreamingWindowVisible()) {
         m_InputHandler->setCaptureActive(true);
+    }
+}
+
+void Session::updateTransferQueueFromEvent(const ClipboardIpc::TransferEvent& event)
+{
+    // The queue is only driven by events the transport actually produced, so a
+    // row never claims a state nothing is backing. Uplink rows are created here
+    // because the offer id is assigned in the helper, not in this process.
+    if (m_TransferQueue == nullptr || event.id.isEmpty()) {
+        return;
+    }
+    const bool upload = event.direction == ClipboardIpc::TransferDirection::Upload;
+    const TransferItem::Direction direction =
+        upload ? TransferItem::Direction::Upload : TransferItem::Direction::Download;
+
+    if (!m_TransferQueue->contains(event.id)) {
+        if (event.state != ClipboardIpc::TransferState::Started) {
+            return;
+        }
+        const QString name =
+            upload && event.count > 1 ? tr("%1 files").arg(event.count) : event.name;
+        m_TransferQueue->add(name, direction, event.size);
+    }
+    const TransferItem* item = m_TransferQueue->find(event.id);
+    if (item == nullptr) {
+        return;
+    }
+    switch (event.state) {
+    case ClipboardIpc::TransferState::Started:
+        m_TransferQueue->setState(event.id, TransferItem::State::Running);
+        break;
+    case ClipboardIpc::TransferState::Progress:
+        m_TransferQueue->setProgress(event.id, event.bytes, event.size);
+        m_TransferQueue->setState(event.id, TransferItem::State::Running);
+        break;
+    case ClipboardIpc::TransferState::Finished:
+        m_TransferQueue->setState(event.id, TransferItem::State::Completed);
+        break;
+    case ClipboardIpc::TransferState::Failed:
+        m_TransferQueue->fail(event.id,
+                              event.error.isEmpty() ? tr("Transfer failed") : event.error);
+        break;
     }
 }
 
@@ -4659,14 +4838,67 @@ void Session::showFileTransferWindow()
                         m_TransferWindow->showError(tr("Could not ask the helper to send files."));
                         return;
                     }
-                    for (const QString& path : paths) {
-                        m_TransferQueue->add(QFileInfo(path).fileName(),
-                                             TransferItem::Direction::Upload,
-                                             QFileInfo(path).size());
-                    }
+                    // No row yet: the helper assigns the offer id and announces
+                    // it with a Started event. Rows are created from that event,
+                    // so the id Cancel sends back is one the helper knows.
                     m_TransferWindow->showStatus(
-                        tr("Sending %1 item(s) to the host.").arg(paths.size()));
+                        tr("Offering %1 item(s) to the host…").arg(paths.size()));
                 });
+        connect(
+            m_TransferWindow, &TransferWindow::downloadRequested, this,
+            [this](const QVector<TransferWindow::RemoteEntry>& entries) {
+                if (m_Computer == nullptr || m_TransferQueue == nullptr) {
+                    return;
+                }
+                const QString directory = FileOfferReceiver::defaultDownloadDirectory();
+                QDir().mkpath(directory);
+                for (const TransferWindow::RemoteEntry& entry : entries) {
+                    const QString target =
+                        QDir(directory).filePath(FileOfferReceiver::sanitizeFileName(
+                            QFileInfo(entry.remotePath).fileName().isEmpty()
+                                ? entry.name
+                                : QFileInfo(entry.remotePath).fileName()));
+                    const QString id = m_TransferQueue->add(
+                        entry.name, TransferItem::Direction::Download, entry.size);
+                    auto* task = new TransferDownloadTask(
+                        *m_Computer, entry.mappingId, entry.remotePath, target, entry.size,
+                        [this, id](qint64 written, qint64 total) {
+                            QMetaObject::invokeMethod(
+                                this,
+                                [this, id, written, total]() {
+                                    if (m_TransferQueue != nullptr) {
+                                        m_TransferQueue->setProgress(id, written, total);
+                                        m_TransferQueue->setState(id, TransferItem::State::Running);
+                                    }
+                                },
+                                Qt::QueuedConnection);
+                        },
+                        [this, id](bool ok, const QString& path, const QString& error) {
+                            QMetaObject::invokeMethod(
+                                this,
+                                [this, id, ok, path, error]() {
+                                    if (m_TransferQueue == nullptr) {
+                                        return;
+                                    }
+                                    if (ok) {
+                                        m_TransferQueue->setState(id,
+                                                                  TransferItem::State::Completed);
+                                        if (m_TransferWindow != nullptr) {
+                                            m_TransferWindow->showStatus(tr("Saved %1").arg(path));
+                                        }
+                                    } else {
+                                        m_TransferQueue->fail(id, error);
+                                    }
+                                },
+                                Qt::QueuedConnection);
+                        });
+                    // Pause and cancel reach the worker through the flag and
+                    // the queue state, so the copy stops between chunks
+                    // instead of tearing a socket mid-response.
+                    m_TransferTasks.insert(id, static_cast<void*>(task));
+                    QThreadPool::globalInstance()->start(task);
+                }
+            });
         connect(m_TransferWindow, &TransferWindow::pauseRequested, this,
                 [this](const QString& id, bool paused) {
                     if (m_TransferQueue == nullptr) {
@@ -4697,6 +4929,31 @@ void Session::showFileTransferWindow()
                     m_TransferQueue->setState(id, paused ? TransferItem::State::Paused
                                                          : TransferItem::State::Running);
                 });
+        connect(m_TransferWindow, &TransferWindow::cancelRequested, this,
+                [this](const QString& id) {
+                    if (m_TransferQueue == nullptr) {
+                        return;
+                    }
+                    const TransferItem* item = m_TransferQueue->find(id);
+                    if (item == nullptr) {
+                        return;
+                    }
+                    if (item->direction == TransferItem::Direction::Download) {
+                        // The worker stops on its own flag; the socket it owns
+                        // cannot be aborted from this thread.
+                        // The map stores an opaque pointer because the task
+                        // type lives in this file; the cast is safe here and
+                        // only here, which is why the member is not in the header.
+                        if (auto* task = static_cast<TransferDownloadTask*>(
+                                m_TransferTasks.value(id, nullptr))) {
+                            task->setCancelled(true);
+                        }
+                        m_TransferTasks.remove(id);
+                    } else if (m_ClipboardHelper != nullptr) {
+                        m_ClipboardHelper->cancelTransfers();
+                    }
+                    m_TransferQueue->setState(id, TransferItem::State::Cancelled);
+                });
         connect(m_TransferWindow, &TransferWindow::refreshRemoteRequested, this,
                 [this]() { refreshTransferRemoteList(); });
         connect(m_TransferWindow, &TransferWindow::closeRequested, this, [this]() {
@@ -4706,7 +4963,8 @@ void Session::showFileTransferWindow()
     }
 
     m_TransferWindow->setLocalDirectory(m_TransferWindow->localDirectory());
-    m_TransferWindow->setRemoteEntries(QStringList(), tr("Desktop · read only"));
+    m_TransferWindow->setRemoteEntries(QVector<TransferWindow::RemoteEntry>(),
+                                       tr("Desktop · read only"));
     refreshTransferRemoteList();
     // Same hand-off the overlay menu performs: while a normal window owns the
     // pointer the stream must stop capturing it, or the cursor stays locked to
@@ -6979,8 +7237,10 @@ void Session::start()
                     if (event.id == QLatin1String(ClipboardIpc::COPIED_FILES_ID)) {
                         showCopiedFilesToast(event);
                     } else if (event.direction == ClipboardIpc::TransferDirection::Upload) {
+                        updateTransferQueueFromEvent(event);
                         showFileUploadToast(event);
                     } else {
+                        updateTransferQueueFromEvent(event);
                         showFileTransferToast(event);
                     }
                 });

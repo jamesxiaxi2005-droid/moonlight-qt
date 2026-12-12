@@ -10,6 +10,8 @@
 
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QFileInfo>
+#include <QStringList>
 #include <QGuiApplication>
 #include <QObject>
 #include <QPointer>
@@ -330,6 +332,34 @@ private:
             m_PullResponder->setThrottle(m_UploadThrottle.get());
             connect(engine, &ClipboardSync::filePullRequested, m_PullResponder,
                     &FilePullResponder::handleRequest, Qt::QueuedConnection);
+            // Every answered chunk is bytes the host actually received, so this
+            // is the only honest source of upload progress: the client never
+            // uploads up front, it answers on demand.
+            connect(m_PullResponder, &FilePullResponder::chunkSent, this,
+                    [this](QString, qint64 bytes) {
+                        if (m_UploadOfferId.isEmpty()) {
+                            return;
+                        }
+                        m_UploadSent += bytes;
+                        ClipboardIpc::TransferEvent event;
+                        event.direction = ClipboardIpc::TransferDirection::Upload;
+                        event.id = m_UploadOfferId;
+                        event.name = m_UploadNames.value(0);
+                        event.count = m_UploadNames.size();
+                        event.bytes = m_UploadSent;
+                        event.size = m_UploadTotal;
+                        const bool done = m_UploadTotal > 0 && m_UploadSent >= m_UploadTotal;
+                        event.state = done ? ClipboardIpc::TransferState::Finished
+                                           : ClipboardIpc::TransferState::Progress;
+                        writeProtocolLine(
+                            ClipboardIpc::encodeTransferEvent(m_NextSequence++, event));
+                        if (done) {
+                            m_UploadOfferId.clear();
+                            m_UploadTotal = 0;
+                            m_UploadSent = 0;
+                            m_UploadNames.clear();
+                        }
+                    });
             // Copies become a metadata-only offer; the host pulls the bytes
             // when something pastes them.
             m_OfferSender = new FileOfferSender(this);
@@ -341,6 +371,30 @@ private:
                                 engine->sendFileList(payload);
                             }
                         });
+                        // The offer is metadata only: the host fetches bytes when
+                        // something pastes it. Announce the offer so the transfer
+                        // window has a row at all, and remember how much is owed
+                        // so chunkSent() can turn those answers into progress.
+                        qint64 total = 0;
+                        QStringList names;
+                        for (const QString& path : localPaths) {
+                            const QFileInfo info(path);
+                            total += info.size();
+                            names.append(info.fileName());
+                        }
+                        m_UploadOfferId = offerId;
+                        m_UploadTotal = total;
+                        m_UploadSent = 0;
+                        m_UploadNames = names;
+                        ClipboardIpc::TransferEvent event;
+                        event.state = ClipboardIpc::TransferState::Started;
+                        event.direction = ClipboardIpc::TransferDirection::Upload;
+                        event.id = offerId;
+                        event.name = names.value(0);
+                        event.count = names.size();
+                        event.size = total;
+                        writeProtocolLine(
+                            ClipboardIpc::encodeTransferEvent(m_NextSequence++, event));
                     });
             connect(m_OfferSender, &FileOfferSender::failed, this, [this](QString error) {
                 sendCopiedFilesEvent(ClipboardIpc::TransferState::Failed, 0, error);
@@ -496,6 +550,12 @@ private:
     FileOfferReceiver* m_FileOffers = nullptr;
     FilePullResponder* m_PullResponder = nullptr;
     std::unique_ptr<TransferThrottle> m_UploadThrottle;
+    // The offer currently being drained, and how far along it is. The host
+    // pulls chunk by chunk, so progress can only be counted as answers land.
+    QString m_UploadOfferId;
+    QStringList m_UploadNames;
+    qint64 m_UploadTotal = 0;
+    qint64 m_UploadSent = 0;
     FileOfferSender* m_OfferSender = nullptr;
     ClipboardFilesReceiver* m_FilesReceiver = nullptr;
     quint64 m_FilesRevision = 0;
