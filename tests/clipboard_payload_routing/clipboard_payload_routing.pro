@@ -24,8 +24,15 @@ SOURCES += fileoffer.cpp ../../app/streaming/fileofferreceiver.cpp
 HEADERS += ../../app/streaming/fileofferreceiver.h
 SOURCES += offer_sender_test.cpp ../../app/streaming/fileoffersender.cpp
 HEADERS += ../../app/streaming/fileoffersender.h
-SOURCES += filepull.cpp ../../app/streaming/filepullresponder.cpp
-HEADERS += ../../app/streaming/filepullresponder.h
+# The responder answers chunk requests through TransferChunkDevice, so that
+# unit has to be linked here too; without it this test dies at link time with an
+# unresolved constructor and the whole job reports failure.
+SOURCES += filepull.cpp ../../app/streaming/filepullresponder.cpp \
+    ../../app/streaming/transferchunkdevice.cpp \
+    ../../app/streaming/transferthrottle.cpp
+HEADERS += ../../app/streaming/filepullresponder.h \
+    ../../app/streaming/transferchunkdevice.h \
+    ../../app/streaming/transferthrottle.h
 SOURCES += filecopy.cpp ../../app/streaming/clipboardfilesreceiver.cpp
 HEADERS += ../../app/streaming/clipboardfilesreceiver.h
 RESOURCES += fixtures.qrc
