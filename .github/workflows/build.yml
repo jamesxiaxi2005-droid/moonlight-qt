@@ -220,8 +220,11 @@ jobs:
           if (!(Test-Path $sevenZip)) { throw "Neither unzip nor 7-Zip is available" }
           $shimDir = Join-Path $env:RUNNER_TEMP "unzip-shim"
           New-Item -ItemType Directory -Force -Path $shimDir | Out-Null
-          Set-Content -Path (Join-Path $shimDir "unzip.bat") -Value "`"$sevenZip`" x -y -o. %*"
+          # 7z switches to unzip-compatible argument parsing when the executable
+          # is named unzip.exe, which is exactly what the action expects.
+          Copy-Item $sevenZip (Join-Path $shimDir "unzip.exe") -Force
           Add-Content -Path $env:GITHUB_PATH -Value $shimDir
+          Write-Host "unzip shim installed at $shimDir"
         }
 
     - name: Install Qt
