@@ -219,6 +219,15 @@ public:
     bool m_WindowedMaximized = false;
     OverlayMenuPanel* m_MenuPanel = nullptr;
     bool m_DeferCaptureRestore = false, m_WasCapturedBeforeMenu = false;
+    // finishOverlayMenuInput() asks whether the transfer window is on screen
+    // before taking the pointer back. Null means no window, which is the state
+    // these cases exercise.
+    struct TransferWindowStub
+    {
+        bool visible = false;
+        bool isVisible() const { return visible; }
+    };
+    TransferWindowStub* m_TransferWindow = nullptr;
     int overlaySyncs = 0, toasts = 0;
     explicit Session(SDL_Window& window) : m_Window(&window) { currentWindow = &window; }
     ~Session() { delete m_VideoDecoder; }
