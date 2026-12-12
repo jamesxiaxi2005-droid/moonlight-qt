@@ -8,6 +8,7 @@
 #include "filemappingux.h"
 #include "settings/streamingpreferences.h"
 #include "streaming/streamutils.h"
+#include "streaming/fileofferreceiver.h"
 #include "streaming/transferqueue.h"
 #include "streaming/transferwindow.h"
 #ifdef HAS_QT_SDL_WAYLAND_BRIDGE
