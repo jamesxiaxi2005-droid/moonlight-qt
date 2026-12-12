@@ -121,6 +121,14 @@ struct SdlInputHandler
     float mouseSpeedScale = 1.0f;
     void setMouseSpeedScale(float value) { mouseSpeedScale = value; }
 };
+// Minimal stand-in for the transfer window: finishOverlayMenuInput() only asks
+// whether it is on screen before handing the pointer back.
+struct TransferWindowStub
+{
+    bool visible = false;
+    bool isVisible() const { return visible; }
+};
+
 struct Session
 {
     Preferences preferences;
@@ -129,6 +137,10 @@ struct Session
     SdlInputHandler* m_InputHandler = &input;
     bool m_WasCapturedBeforeMenu = true;
     bool m_DeferCaptureRestore = false;
+    // finishOverlayMenuInput() asks whether the transfer window is up before it
+    // takes the pointer back. Null here means "no window", which is the state
+    // these cases care about.
+    TransferWindowStub* m_TransferWindow = nullptr;
     std::optional<bool> m_PendingDesktopMouseMode;
     ResolutionMatchState m_ResolutionMatch;
     bool m_HasExplicitStreamQualityOverride = false;
