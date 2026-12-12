@@ -18,6 +18,7 @@
 #include <QThread>
 
 #include <atomic>
+#include <memory>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstdio>
@@ -232,7 +233,7 @@ public slots:
             // reads through. One id that matches neither is a real rejection.
             const bool isDownload = m_FileOffers->setPaused(message.transfer.id, paused);
             if (!isDownload) {
-                if (m_UploadThrottle == nullptr) {
+                if (!m_UploadThrottle) {
                     writeProtocolLine(ClipboardIpc::encodeError(
                         message.sequence, QStringLiteral("pause-rejected"),
                         QStringLiteral("upload throttle is not running")));
@@ -324,8 +325,9 @@ private:
             // and every in-flight chunk answer stops handing over bytes while
             // keeping its request open, which is what the host sees as a slow
             // client rather than a failed one.
-            m_UploadThrottle = new TransferThrottle(0, this);
-            m_PullResponder->setThrottle(m_UploadThrottle);
+            // Owned by the controller; the responder only borrows the pointer.
+            m_UploadThrottle = std::make_unique<TransferThrottle>(0);
+            m_PullResponder->setThrottle(m_UploadThrottle.get());
             connect(engine, &ClipboardSync::filePullRequested, m_PullResponder,
                     &FilePullResponder::handleRequest, Qt::QueuedConnection);
             // Copies become a metadata-only offer; the host pulls the bytes
@@ -493,7 +495,7 @@ private:
     ClipboardSync* m_ClipboardEngine = nullptr;
     FileOfferReceiver* m_FileOffers = nullptr;
     FilePullResponder* m_PullResponder = nullptr;
-    TransferThrottle* m_UploadThrottle = nullptr;
+    std::unique_ptr<TransferThrottle> m_UploadThrottle;
     FileOfferSender* m_OfferSender = nullptr;
     ClipboardFilesReceiver* m_FilesReceiver = nullptr;
     quint64 m_FilesRevision = 0;
